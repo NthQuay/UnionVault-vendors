@@ -259,7 +259,7 @@
     const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '<span class="sub">not entered</span>';
     return `<div class="seg" style="margin-top:0">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<button class="${q === k ? 'on' : ''}" data-act="cl-q" data-q="${k}">${l}</button>`).join('')}</div>
       <div class="sub" style="margin:10px 0">${rows.length} click${rows.length === 1 ? '' : 's'} from signed-in couples. Use it to confirm which enquiries came through Union Vault. Always available, for every quarter.</div>
-      <div class="tablewrap"><table><tr><th>Date &amp; time</th><th>Couple</th><th>Wedding date</th><th>Email starts</th><th>Link clicked</th></tr>${rows.map(r => `<tr><td>${fmtWhen(r.clicked_at)}</td><td>${r.first_names ? esc(r.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(r.wedding_date)}</td><td>${esc(r.email_start || '')}</td><td>${esc(LINKS[r.link] || r.link)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
+      <div class="tablewrap"><table><tr><th>Date &amp; time</th><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Link clicked</th></tr>${rows.map(r => `<tr><td>${fmtWhen(r.clicked_at)}</td><td>${r.first_names ? esc(r.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(r.wedding_date)}</td><td>${esc(r.email_start || '')}</td><td>${esc(LINKS[r.link] || r.link)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
       <div style="margin-top:12px"><button class="btn primary" data-act="cl-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>
       <div class="sub" style="margin-top:8px">Couples are told before they click that you will see their first names, wedding date and the part of their email before the @. Use this only to match enquiries and calculate commission, as set out in your agreement.</div>`;
   }
@@ -621,7 +621,7 @@
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'cl-csv') {
       const rows = clFiltered(), cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-      const lines = [['Date & time (ISO)', 'First names', 'Wedding date', 'Email starts', 'Link clicked'].map(cell).join(',')].concat(rows.map(r => [r.clicked_at, r.first_names, r.wedding_date, r.email_start, LINKS[r.link] || r.link].map(cell).join(',')));
+      const lines = [['Date & time (ISO)', 'First names', 'Wedding date', 'Partial email', 'Link clicked'].map(cell).join(',')].concat(rows.map(r => [r.clicked_at, r.first_names, r.wedding_date, r.email_start, LINKS[r.link] || r.link].map(cell).join(',')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'union-vault-click-list-' + clRange().name + '.csv';
       document.body.appendChild(a); a.click(); a.remove();
     }
