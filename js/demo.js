@@ -26,6 +26,8 @@ window.PORTAL_DEMO = function (kind) {
       { anon_id: 'c09e5512', signed_up_at: '2026-10-24', subscription_status: 'active', plan_months: 3, plan_amount_cents: 3118, cancel_state: 'requested' },
       { anon_id: '12dd9a47', signed_up_at: '2026-07-19', subscription_status: 'canceled', plan_months: 1, plan_amount_cents: 1299, cancel_state: 'ended' }],
     vendor_clicks_all: days, vendor_recent_clicks: recent,
+    vendor_click_list_access: kind === 'vendor',
+    vendor_click_list: [['2026-12-03T22:10:00Z', 'contact', 'Mia & Tom', '2027-04-17', 'mia.tom1704@****'], ['2026-12-02T05:41:00Z', 'website', 'Ellie & Jack', '2027-09-25', 'ellie.hartley@****'], ['2026-11-28T09:02:00Z', 'call', 'Sam', null, 'samwilson88@****'], ['2026-11-15T01:30:00Z', 'email', 'Priya & Dan', '2027-02-06', 'priya.d@****'], ['2026-10-04T11:15:00Z', 'contact', null, null, 'ajtom0610@****'], ['2026-09-21T03:20:00Z', 'website', 'Hannah & Lee', '2027-11-13', 'hannahlee@****']].map(([clicked_at, link, first_names, wedding_date, email_start]) => ({ clicked_at, link, first_names, wedding_date, email_start })),
     admin_partner_overview: [{ partner_id: '1', name: 'Storyline Ceremonies', vendor_id: 'storyline', clicks: 214, contact_form: 41, calls_emails: 55, signups: 19, paying: 7, commission_cents: 3840 }, { partner_id: '2', name: 'Jordan Leef Photography', vendor_id: 'jordanleef', clicks: 171, contact_form: 0, calls_emails: 0, signups: 11, paying: 3, commission_cents: 1665 }],
     admin_recent_clicks: recent.map((r, i) => ({ clicked_at: r.clicked_at, vendor_id: i % 2 ? 'jordanleef' : 'storyline', link: r.link, user_email: r.visitor_id === 'guest' ? null : 'couple' + i + '@example.com', is_bot: false })),
     partner_statements: [

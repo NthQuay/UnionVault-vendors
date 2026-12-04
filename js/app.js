@@ -214,7 +214,7 @@
       ${hasL ? '<button class="cta" data-act="tab" data-tab="listing">View your listing →</button>' : '<button class="cta" data-act="tab" data-tab="referrals">See your referrals →</button>'}</div>
     ${hasL ? clicksHtml : ''}
     <div class="two even"${hasL ? '' : ' style="grid-template-columns:1fr"'}>${hasR ? `<div class="card"><h3>Referrals</h3><div class="sub">Couples you’ve sent to Union Vault</div>
-      <div style="display:flex;gap:26px;margin-top:10px;flex-wrap:wrap"><div><div style="font:600 34px Georgia,serif">${sum.signups}</div><div class="sub">sign-ups</div></div><div><div style="font:600 34px Georgia,serif">${sum.active_subscribers}</div><div class="sub">paying</div></div><div><div style="font:600 34px Georgia,serif;color:var(--green)">${money(sum.earned_cents)}</div><div class="sub">commission · ${pctText(sum.rate) ? pctText(sum.rate) + ' of their subscription fees' : 'rate to be agreed'}</div></div></div>
+      <div style="display:flex;gap:26px;margin-top:10px;flex-wrap:wrap"><div><div style="font:600 34px Georgia,serif">${sum.signups}</div><div class="sub">sign-ups</div></div><div><div style="font:600 34px Georgia,serif">${sum.active_subscribers}</div><div class="sub">paying</div></div><div><div style="font:600 34px Georgia,serif;color:var(--green)">${money(sum.earned_cents)}</div><div class="sub">commission, all time · ${pctText(sum.rate) ? pctText(sum.rate) + ' of fees, ex-GST' : 'rate to be agreed'}</div></div></div>
       <div style="margin-top:10px"><a href="#" data-act="tab" data-tab="referrals">Your referral link and sign-ups →</a></div></div>` : ''}
       ${hasL ? activityHtml : ''}</div>`;
   }
@@ -222,18 +222,49 @@
   async function vendorReferrals() {
     const { sum, refs } = await loadVendorData();
     const link = `${C.appUrl}/?ref=${encodeURIComponent(sum.code)}`;
+    const stRows = (await api.rpc('partner_statements')) || [];
+    const qLab = r => qName(parse(String(r.period_start).slice(0, 10)));
+    const unpaidQs = stRows.filter(r => !r.paid && Number(r.earned_cents) > 0).map(qLab).reverse();   // oldest first
+    const owedWhen = unpaidQs.length ? (unpaidQs.length === 1 ? unpaidQs[0] : unpaidQs[0] + ' – ' + unpaidQs[unpaidQs.length - 1]) : '';
+    const firstQ = stRows.length ? qLab(stRows[stRows.length - 1]) : '';
+    const nowQ = qStart(new Date()), nowQRow = stRows.find(r => String(r.period_start).slice(0, 10) === iso(nowQ));
+    const nowQEnd = new Date(nowQ.getFullYear(), nowQ.getMonth() + 3, 0);
     const status = { active: 'Paying', trialing: 'Free trial', none: 'Signed up', past_due: 'Payment issue', canceled: 'Cancelled' };
     return `<div class="head"><div><h1>Referrals</h1><div class="sub">Couples you send to Union Vault with your link</div></div>
       <div class="linkbox"><span style="color:var(--muted)">Your referral link</span><br><b id="reflink">${esc(link)}</b> · <a href="#" data-act="copy" data-text="${esc(link)}">Copy</a></div></div>
-      <div class="grid">${stat('🧑‍🤝‍🧑', 'Sign-ups', sum.signups, '')}${stat('💳', 'Paying subscribers', sum.active_subscribers, 'active now', 'var(--c-call)')}${stat('💰', 'Referral commission', money(sum.earned_cents), sum.rate == null ? 'Rate to be agreed' : pctText(sum.rate) + ' of referred users’ subscription fees', 'var(--gold)')}${stat('🗓️', 'Awaiting payout', money(sum.unpaid_cents), 'paid quarterly', 'var(--c-email)')}</div>
+      <div class="grid">${stat('🧑‍🤝‍🧑', 'Sign-ups', sum.signups, '')}${stat('💳', 'Paying subscribers', sum.active_subscribers, 'active now', 'var(--c-call)')}${stat('💰', 'Commission · ' + qName(nowQ) + ' so far', money(nowQRow ? nowQRow.earned_cents : 0), (sum.rate == null ? 'rate to be agreed' : pctText(sum.rate) + ' of fees, ex-GST') + ' · to ' + fmtDay(nowQEnd), 'var(--gold)')}${stat('🗓️', 'Awaiting payout' + (owedWhen ? ' · ' + esc(owedWhen) : ''), money(sum.unpaid_cents), 'paid quarterly in arrears', 'var(--c-email)')}</div>
       <div class="eyebrow">Referred sign-ups</div>
       <div class="tablewrap"><table><tr><th>Referred user</th><th>Signed up</th><th>Plan</th><th>Status</th></tr>${(refs || []).map(r => { const st = r.cancel_state === 'ended' ? 'Cancelled' : r.cancel_state === 'requested' ? 'Cancelling' : (status[r.subscription_status] || r.subscription_status); return `<tr><td class="mono">${esc(r.anon_id)}</td><td>${fmtDay(r.signed_up_at)}</td><td>${planText(r.plan_months, r.plan_amount_cents)}</td><td>${esc(st)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="sub">No sign-ups yet.</td></tr>'}</table></div>
       <div class="sub" style="margin-top:8px">Referred users are shown by an anonymous ID only — no names or emails.</div>
-      <div class="eyebrow">Quarterly statements</div>${await statementsHtml()}`;
+      ${await clickListHtml()}
+      <div class="eyebrow">Quarterly statements</div><div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
+  }
+  // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
+  // Available at all times, every quarter, with a CSV download. The email domain is hidden on the server.
+  const clRange = () => {
+    const t = new Date(); t.setHours(0, 0, 0, 0); const cur = qStart(t), prev = new Date(cur.getFullYear(), cur.getMonth() - 3, 1);
+    const a = S.clQ || 'all';
+    if (a === 'all') return { from: null, to: null, name: 'all-time' };
+    const st = a === 'prev' ? prev : cur; return { from: st, to: new Date(st.getFullYear(), st.getMonth() + 3, 1), name: qName(st).replace(' ', '-') };
+  };
+  const clFiltered = () => { const r = clRange(); return (S._cl || []).filter(x => !r.from || (new Date(x.clicked_at) >= r.from && new Date(x.clicked_at) < r.to)); };
+  async function clickListHtml() {
+    let ok = false; try { ok = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
+    if (!ok) { S._cl = null; return ''; }
+    S._cl = (await api.rpc('vendor_click_list')) || [];
+    return `<div class="eyebrow">Click list</div><div id="cl">${clickListInner()}</div>`;
+  }
+  function clickListInner() {
+    const rows = clFiltered(), q = S.clQ || 'all';
+    const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '<span class="sub">not entered</span>';
+    return `<div class="seg" style="margin-top:0">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<button class="${q === k ? 'on' : ''}" data-act="cl-q" data-q="${k}">${l}</button>`).join('')}</div>
+      <div class="sub" style="margin:10px 0">${rows.length} click${rows.length === 1 ? '' : 's'} from signed-in couples. Use it to confirm which enquiries came through Union Vault. Always available, for every quarter.</div>
+      <div class="tablewrap"><table><tr><th>Date &amp; time</th><th>Couple</th><th>Wedding date</th><th>Email starts</th><th>Link clicked</th></tr>${rows.map(r => `<tr><td>${fmtWhen(r.clicked_at)}</td><td>${r.first_names ? esc(r.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(r.wedding_date)}</td><td>${esc(r.email_start || '')}</td><td>${esc(LINKS[r.link] || r.link)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
+      <div style="margin-top:12px"><button class="btn primary" data-act="cl-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>
+      <div class="sub" style="margin-top:8px">Couples are told before they click that you will see their first names, wedding date and the part of their email before the @. Use this only to match enquiries and calculate commission, as set out in your agreement.</div>`;
   }
   // One row per calendar quarter; "View" opens the lines (anonymous client ID, what they paid, your commission).
-  async function statementsHtml() {
-    const rows = await api.rpc('partner_statements');
+  function statementsHtml(rows) {
     if (!(rows || []).length) return '<div class="card sub">No commission yet. Statements appear here once the couples you refer start paying.</div>';
     const today = new Date(); today.setHours(0, 0, 0, 0);
     return `<div class="tablewrap"><table><tr><th>Quarter</th><th>Commission</th><th>Status</th><th></th></tr>${rows.map(r => {
@@ -381,7 +412,7 @@
     return `<div class="head"><div><h1>All vendors</h1><div class="sub">Last ${C.clickDays} days</div></div></div>
       <div class="grid">${stat('👆', 'Clicks to vendors', sum('clicks'), '')}${stat('🧑‍🤝‍🧑', 'Referred sign-ups', sum('signups'), '', 'var(--c-web)')}${stat('💳', 'Paying referred', sum('paying'), '', 'var(--c-call)')}${stat('💰', 'Referral commission', money(sum('commission_cents')), 'all time')}</div>
       <div class="eyebrow">Vendors</div>
-      <div class="tablewrap"><table><tr><th>Vendor</th><th>Clicks</th><th>Contact form</th><th>Calls / emails</th><th>Sign-ups</th><th>Paying</th><th>Commission</th></tr>${(ov || []).map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.clicks}</td><td>${r.contact_form}</td><td>${r.calls_emails}</td><td>${r.signups}</td><td>${r.paying}</td><td>${money(r.commission_cents)}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No vendors yet.</td></tr>'}</table></div>
+      <div class="tablewrap"><table><tr><th>Vendor</th><th>Clicks</th><th>Contact form</th><th>Calls / emails</th><th>Sign-ups</th><th>Paying</th><th>Commission (all time)</th></tr>${(ov || []).map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.clicks}</td><td>${r.contact_form}</td><td>${r.calls_emails}</td><td>${r.signups}</td><td>${r.paying}</td><td>${money(r.commission_cents)}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No vendors yet.</td></tr>'}</table></div>
       <div class="eyebrow">Profile changes to review (${(ch || []).length})</div>
       ${(ch || []).map(c => `<div class="card"><b>${esc(c.vendor_id)}</b> <span class="sub">· ${fmtWhen(c.submitted_at)}</span><div style="font-size:12.5px;margin:8px 0">${Object.entries(c.proposed || {}).map(([k, v]) => `<div><span class="sub">${esc(k)}:</span> ${fmtChange(k, v)}</div>`).join('')}</div>
         <button class="btn primary" data-act="review" data-id="${esc(c.id)}" data-ok="1">Approve</button> <button class="btn" data-act="review" data-id="${esc(c.id)}" data-ok="0">Reject</button></div>`).join('') || '<div class="sub">Nothing waiting.</div>'}
@@ -587,6 +618,13 @@
     if (act === 'user-clear') { S.userQuery = ''; S.userStatusFilter = ''; S.userPlanFilter = ''; S.userCouponFilter = ''; render(); }
     if (act === 'ledger-partner') { S.ledgerPartner = el.dataset.id; render(); }
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
+    if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'cl-csv') {
+      const rows = clFiltered(), cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const lines = [['Date & time (ISO)', 'First names', 'Wedding date', 'Email starts', 'Link clicked'].map(cell).join(',')].concat(rows.map(r => [r.clicked_at, r.first_names, r.wedding_date, r.email_start, LINKS[r.link] || r.link].map(cell).join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'union-vault-click-list-' + clRange().name + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+    }
     if (act === 'export-vendor') { S.exportVendor = el.dataset.id; render(); }
     if (act === 'export-csv') {
       const rows = S._exportRows || [];
