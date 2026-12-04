@@ -22,8 +22,8 @@
 
   // ── data access (real = supabase-js; demo = fixtures) ──
   let api;
-  if (demoKind && window.PORTAL_DEMO) api = window.PORTAL_DEMO(demoKind);
-  else {
+  // Demo mode (?demo=vendor|admin) is admin-only: it is switched on in boot() after a real admin sign-in is confirmed.
+  {
     const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
     api = {
       session: async () => (await sb.auth.getSession()).data.session,
@@ -44,7 +44,8 @@
       },
       requestAccess: async f => { const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey }, body: JSON.stringify(f) }); if (!r.ok) throw new Error('request failed'); return r.json(); },
       reviewRequest: async (id, approve, note) => { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request-review', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ id, approve, note }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'review failed'); return j; },
-      upload: async (path, blob) => { const { error } = await sb.storage.from('vendor-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (error) throw error; return path; }
+      upload: async (path, blob) => { const { error } = await sb.storage.from('vendor-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (error) throw error; return path; },
+      uploadReceipt: async (path, file) => { const { error } = await sb.storage.from('payout-receipts').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) throw error; return path; }
     };
   }
   // A stored photo is a storage path (real) or a blob:/data: URL (demo, or just picked this session).
@@ -61,7 +62,7 @@
     <div class="top"><div class="brand">UnionVault<span class="pill">${S.role === 'admin' ? 'Admin' : 'Vendors'}</span></div>
     <div class="tabs">${tabs.map(([k, l]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div class="who">${esc(S.user && S.user.email)}<span class="av">${esc(S.avatar || '')}</span><a href="#" data-act="signout">Sign out</a></div></div>
-    <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}</div>`;
+    <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}<div class="sub" style="margin-top:30px;font-size:12px"><a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a></div></div>`;
   const stat = (icon, l, n, s, col) => `<div class="stat"${col ? ` style="--c:${col}"` : ''}><div class="ic">${icon}</div><div class="l">${l}</div><div class="n">${n}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
 
   // ── login ──
@@ -75,7 +76,8 @@
         : sent ? `<div class="sentbox" role="status"><div class="sentic" aria-hidden="true">✉️</div><b>Check your inbox</b><div class="sub" style="margin-top:4px">If <b>${esc(S.loginEmail)}</b> has a vendor account, a sign-in link is on its way. It can take a minute, and it’s worth checking your spam folder. You don’t need to tap anything else here.</div><a href="#" data-act="login-again" style="font-size:12.5px;display:inline-block;margin-top:10px">Use a different email</a></div>`
         : `<form id="loginform"><div class="field"><input type="email" id="email" placeholder="you@business.com" autocomplete="email" value="${esc(S.loginEmail)}" required></div><button class="btn primary" style="width:100%;margin-top:8px">Email me a sign-in link</button></form>`}
       <p style="font-size:13px;margin-top:24px">Not a Union Vault vendor yet? <a href="#" data-act="req-open">Request vendor access</a></p>
-      <p style="font-size:12px;margin-top:6px">Questions? <a href="mailto:support@unionvault.app">support@unionvault.app</a></p></div>${S.reqOpen ? requestModal() : ''}`;
+      <p style="font-size:12px;margin-top:6px">Questions? <a href="mailto:support@unionvault.app">support@unionvault.app</a></p>
+      <p style="font-size:12px;margin-top:6px"><a href="terms.html">Vendor Terms</a> · <a href="privacy.html">Vendor Privacy Notice</a></p></div>${S.reqOpen ? requestModal() : ''}`;
   }
   // Pop-up form for a business that wants to be listed. Reviewed by the admin (Requests tab) before any login exists.
   function requestModal() {
@@ -94,7 +96,7 @@
           <label class="chk"><input type="checkbox" name="want_listing" ${v.want_listing ? 'checked' : ''}><span><b>Appear as a vendor on Union Vault</b><small>Couples planning on the app can find and contact you.</small></span></label>
           <label class="chk"><input type="checkbox" name="want_affiliate" ${v.want_affiliate ? 'checked' : ''}><span><b>Get an affiliate link</b><small>Earn commission when couples you refer subscribe to Union Vault.</small></span></label></div>
         <div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave this empty<input name="company_site" tabindex="-1" autocomplete="off"></label></div>
-        <div class="sub" style="margin:2px 0 12px">We use these details only to review your request. See our <a href="https://unionvault.app/" target="_blank" rel="noopener">Terms &amp; Privacy</a>.</div>
+        <div class="sub" style="margin:2px 0 12px">We use these details only to review your request. See our <a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a>.</div>
         <button class="btn primary" style="width:100%" ${S.reqBusy ? 'disabled' : ''}>${S.reqBusy ? 'Sending…' : 'Send request'}</button>
       </form>`}
     </div></div>`;
@@ -400,8 +402,8 @@
       <div class="eyebrow">Payouts</div>
       <div class="tablewrap"><table><tr><th>Quarter</th><th>Partner</th><th>Amount</th><th>Status</th><th></th></tr>${(po || []).map(p => `<tr><td>${esc(qName(parse(String(p.period_start).slice(0, 10))))}</td><td>${esc(p.name)}</td><td>${money(p.total_cents)}</td>
         <td>${p.status === 'paid' ? `Paid ${fmtDay(p.paid_at)}${p.reference ? ' · ' + esc(p.reference) : ''}` : 'Draft'}</td>
-        <td style="text-align:right">${p.status === 'draft' ? `<input id="ref-${esc(p.id)}" placeholder="Bank reference" style="width:150px;padding:5px 8px;margin-right:6px"><button class="btn primary sm" data-act="payout-paid" data-id="${esc(p.id)}">Mark paid</button> <button class="btn sm" data-act="payout-void" data-id="${esc(p.id)}">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No payouts yet.</td></tr>'}</table></div>
-      <div class="sub" style="margin-top:8px">A draft locks in everything owed up to the end of that quarter. Pay the partner by bank transfer, then enter the reference and mark it paid. A payout that would be zero or negative is not created: it carries forward.</div>`;
+        <td style="text-align:right">${p.status === 'draft' ? `<input id="ref-${esc(p.id)}" placeholder="Bank reference" style="width:140px;padding:5px 8px;margin-right:6px"><input id="rcpt-${esc(p.id)}" type="file" accept="image/*,application/pdf" title="Bank receipt (required)" style="width:190px;font-size:12px;margin-right:6px"><button class="btn primary sm" data-act="payout-paid" data-id="${esc(p.id)}">Mark paid</button> <button class="btn sm" data-act="payout-void" data-id="${esc(p.id)}">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No payouts yet.</td></tr>'}</table></div>
+      <div class="sub" style="margin-top:8px">A draft locks in everything owed up to the end of that quarter. Pay the partner by bank transfer, then enter the reference, attach the bank receipt (PDF or screenshot) and mark it paid. Nothing can be paid until the partner has accepted the current agreement. A payout that would be zero or negative is not created: it carries forward.</div>`;
   }
 
   // Admin: requests from businesses that want to be listed
@@ -605,10 +607,17 @@
     if (act === 'stmt') { e.preventDefault(); S.stmt = S.stmt === el.dataset.p ? null : el.dataset.p; render(); }
     if (act === 'payout-create' || act === 'payout-paid' || act === 'payout-void') {
       const say = { created: 'Draft payout created.', nothing_due: 'Nothing is due for that partner (any negative balance carries forward).', exists: 'A payout for that quarter already exists.',
-        quarter_not_finished: 'That quarter has not finished yet.', paid: 'Marked as paid.', already_paid: 'Already marked as paid.', voided: 'Draft cancelled.', not_a_draft: 'Only drafts can be cancelled.', admin_only: 'Admin only.' };
+        quarter_not_finished: 'That quarter has not finished yet.', paid: 'Marked as paid.', already_paid: 'Already marked as paid.', voided: 'Draft cancelled.', not_a_draft: 'Only drafts can be cancelled.', admin_only: 'Admin only.',
+        terms_not_accepted: 'This partner has not accepted the current agreement yet, so nothing can be paid or drafted.', receipt_required: 'Attach the bank receipt first.', receipt_too_big: 'That receipt is over 10 MB.' };
       try {
         const r = act === 'payout-create' ? await api.rpc('affiliate_create_payout', { p_partner: el.dataset.partner, p_quarter_start: el.dataset.q })
-          : act === 'payout-paid' ? await api.rpc('affiliate_mark_payout_paid', { p_payout: el.dataset.id, p_reference: (document.getElementById('ref-' + el.dataset.id) || {}).value || '' })
+          : act === 'payout-paid' ? await (async () => {
+              const f = (document.getElementById('rcpt-' + el.dataset.id) || {}).files; const file = f && f[0];
+              if (!file) return { status: 'receipt_required' };
+              if (file.size > 10 * 1024 * 1024) return { status: 'receipt_too_big' };
+              const path = api.demo ? 'demo' : await api.uploadReceipt(`${el.dataset.id}/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`, file);
+              return api.rpc('affiliate_mark_payout_paid', { p_payout: el.dataset.id, p_reference: (document.getElementById('ref-' + el.dataset.id) || {}).value || '', p_receipt_path: path });
+            })()
           : await api.rpc('affiliate_void_payout', { p_payout: el.dataset.id });
         S.msg = { kind: ['created', 'paid', 'voided'].includes(r && r.status) ? 'ok' : '', text: say[r && r.status] || ('Result: ' + (r && r.status)) };
       } catch (err) { S.msg = { kind: 'err', text: err.message || String(err) }; }
@@ -660,9 +669,17 @@
     try {
       const ses = await api.session();
       if (!ses) { loginView(false); return; }
-      S.user = ses.user;
+      if (demoKind) {   // admins only: anyone else just gets the normal portal, and the sample-data script is never even loaded
+        let isAdmin = false; try { isAdmin = !!(await api.rpc('is_admin')); } catch (_) { /* not an admin */ }
+        if (isAdmin) {
+          await new Promise(res => { const sc = document.createElement('script'); sc.src = 'js/demo.js'; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
+          if (window.PORTAL_DEMO) { api = window.PORTAL_DEMO(demoKind); const d = await api.session(); S.user = d.user; }
+        } else history.replaceState(null, '', location.pathname);
+      }
+      if (!S.user) S.user = ses.user;
       const sum = await api.rpc('partner_summary');
-      if (sum) S.role = 'vendor'; else S.role = (await api.rpc('is_admin')) ? 'admin' : 'none';
+      if (api.demo) S.role = demoKind === 'admin' ? 'admin' : 'vendor';
+      else if (sum) S.role = 'vendor'; else S.role = (await api.rpc('is_admin')) ? 'admin' : 'none';
       render();
     } catch (e) { console.error(e); loginView(false); }
   })();
