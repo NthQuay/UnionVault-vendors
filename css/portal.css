@@ -86,7 +86,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-of
 .mdtable{overflow-x:auto;margin:0 0 12px}.mdtable table{border-collapse:collapse;width:100%;font-size:13px}
 .mdtable th,.mdtable td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top}
 .mdtable th{background:var(--card);font-weight:600}
-.mdtable tbody tr:nth-child(even) td{background:var(--card)}
 .mdtable.wide table{min-width:640px}
 .terms.md pre{overflow-x:auto;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:0 0 10px;font-size:12.5px}
 .terms.md a{color:inherit;text-decoration:underline}
