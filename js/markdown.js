@@ -74,18 +74,34 @@
     }).join('');
   }
 
+  // ── details typed in by the partner at signing, filled into {{vendor_...}} tags in the agreement ──
+  const TAGS = { vendor_legal_name: 'legal_name', vendor_abn: 'abn', vendor_address: 'address', vendor_notice_email: 'notice_email' };
+  const TODO = '[to be completed at signing]';
+  const hasTags = src => /\{\{\s*vendor_/i.test(String(src || ''));
+  const unknownTags = src => [...new Set((String(src || '').match(/\{\{[^}]*\}\}/g) || []).filter(t => !(t.replace(/[{}\s]/g, '').toLowerCase() in TAGS)))];
+  const abnValid = p => { const d = String(p || '').replace(/\s/g, ''); if (!/^\d{11}$/.test(d)) return false; const w = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19]; return d.split('').reduce((s, c, i) => s + (Number(c) - (i === 0 ? 1 : 0)) * w[i], 0) % 89 === 0; };
+  const spaceAbn = d => String(d).replace(/\s/g, '').replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4');
+  const clean = v => String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').replace(/[*`\[\]|<>{}\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  function fill(src, details) {
+    const d = details || {};
+    return String(src || '').replace(/\{\{\s*(vendor_[a-z_]+)\s*\}\}/gi, (all, k) => {
+      const f = TAGS[k.toLowerCase()]; if (!f) return all;
+      const v = clean(f === 'abn' ? spaceAbn(d[f] || '') : d[f]); return v || TODO;
+    });
+  }
+
   const sigWhen = iso => new Date(iso).toLocaleString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Brisbane', timeZoneName: 'short' });
   const cell = x => String(x == null ? '' : x).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
   function agreementMarkdown(a, partnerName) {
     const t = a.terms, rows = [];
     if (a.partner_confirmed_at) rows.push([partnerName || 'Partner', a.partner_signed_name || '—', sigWhen(a.partner_confirmed_at)]);
     if (a.union_vault_confirmed_at) rows.push(['Union Vault', a.union_vault_signed_name || '—', sigWhen(a.union_vault_confirmed_at)]);
-    let md = String(t.body_md || '').replace(/\s+$/, '');
+    let md = fill(t.body_md, a.partner_details).replace(/\s+$/, '');
     if (!rows.length) return md + '\n';
     const waiting = [!a.partner_confirmed_at ? (partnerName || 'The partner') : null, !a.union_vault_confirmed_at ? 'Union Vault' : null].filter(Boolean);
     md += '\n\n---\n\n## Electronic signatures\n\nThis agreement (version ' + cell(t.version) + ') was signed electronically in the Vendor Portal. Each signatory typed their full name and ticked the box "By checking this box, I agree to the terms of this agreement". The portal recorded the typed name, the date and the time.\n\n| Party | Signed by (typed name) | Date and time |\n| --- | --- | --- |\n' + rows.map(r => '| ' + r.map(cell).join(' | ') + ' |').join('\n') + '\n';
     if (waiting.length) md += '\n' + waiting.join(' and ') + ' ' + (waiting.length > 1 ? 'have' : 'has') + ' not signed yet.\n';
     return md;
   }
-  return { render, parse, stripHtml, agreementMarkdown };
+  return { render, parse, stripHtml, agreementMarkdown, fill, hasTags, unknownTags, abnValid, spaceAbn, TODO };
 });

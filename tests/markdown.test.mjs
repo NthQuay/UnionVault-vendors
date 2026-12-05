@@ -105,3 +105,34 @@ test('long agreements paginate', () => {
   const long = { ...both, terms: { ...both.terms, body_md: Array.from({ length: 120 }, (_, i) => `**${i + 1}.1** Clause text number ${i + 1} that is long enough to take up a fair bit of space on the page when it wraps over lines.`).join('\n\n') } };
   assert.ok(PDF.build(long, 'S', jsPDF, MD).getNumberOfPages() >= 3);
 });
+
+// ── details typed in at signing ──
+const { fill, hasTags, unknownTags, abnValid } = createRequire(import.meta.url)('../js/markdown.js');
+const det = { legal_name: 'Storyline Ceremonies Pty Ltd', abn: '51824753556', address: '1 Example St, Brisbane QLD 4000', notice_email: 'ben@example.com' };
+const tagged = 'Between {{vendor_legal_name}} (ABN {{vendor_abn}}) of {{vendor_address}}. Notices: {{ vendor_notice_email }}.';
+
+test('tags are filled with the signed details (ABN spaced)', () => {
+  assert.equal(fill(tagged, det), 'Between Storyline Ceremonies Pty Ltd (ABN 51 824 753 556) of 1 Example St, Brisbane QLD 4000. Notices: ben@example.com.');
+});
+test('unfilled tags show a to-be-completed marker', () => {
+  assert.equal(fill('ABN {{vendor_abn}}', null), 'ABN [to be completed at signing]');
+  assert.ok(hasTags(tagged) && !hasTags('no tags'));
+});
+test('unknown tags are reported and left as written', () => {
+  assert.deepEqual(unknownTags(tagged + ' {{vendor_phone}} {{x}}'), ['{{vendor_phone}}', '{{x}}']);
+  assert.equal(fill('{{vendor_phone}}', det), '{{vendor_phone}}');
+});
+test('typed details cannot inject markup, tables or HTML', () => {
+  const evil = { ...det, legal_name: '<script>alert(1)</script> **x** | y [a](javascript:alert(1))', address: 'a\nb' };
+  const html = render(fill('| Party |\n| --- |\n| {{vendor_legal_name}} |\n\n{{vendor_address}}', evil));
+  assert.doesNotMatch(html, /<script|<b>|href="javascript/i);
+  assert.equal((html.match(/<td>/g) || []).length, 1);
+});
+test('ABN checksum', () => {
+  assert.ok(abnValid('51 824 753 556') && !abnValid('51 824 753 557') && !abnValid('123'));
+});
+test('copy of a signed agreement carries the filled-in details', () => {
+  const md = agreementMarkdown({ terms: { title: 'T', version: 'v', effective_from: '2026-12-04', body_md: tagged }, partner_details: det, partner_confirmed_at: both.partner_confirmed_at, partner_signed_name: 'Ben Example' }, 'S');
+  assert.match(md, /Storyline Ceremonies Pty Ltd \(ABN 51 824 753 556\)/);
+  assert.ok(!md.includes('{{'));
+});

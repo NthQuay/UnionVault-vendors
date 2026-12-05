@@ -507,7 +507,7 @@
   async function vendorTerms() {
     const a = await api.rpc('my_agreement');
     const t = a && a.terms; if (!t) return '<div class="head"><h1>Agreement</h1></div><div class="note">No agreement has been published yet.</div>';
-    const st = a.status; S._myAgr = a; try { const ps = await api.rpc('partner_summary'); S._myName = ps && ps.name; } catch (_) { S._myName = null; }
+    const st = a.status; S._myAgr = a; if (a.partner_confirmed_at) S._det = null; try { const ps = await api.rpc('partner_summary'); S._myName = ps && ps.name; } catch (_) { S._myName = null; }
     const noticeBox = (st === 'active' || st === 'ended') && a.end_date
       ? `<div class="note" style="margin-top:14px">${a.notice_given_by === 'partner' ? 'You gave' : 'Union Vault gave'} notice on ${esc(fmtFull(a.notice_given_at))}. The agreement ${st === 'ended' ? 'ended' : 'ends'} on <b>${esc(fmtFull(a.end_date))}</b>.${st === 'ended' ? ' Statements and your Click List stay available until the final settlement is paid.' : ' Until then everything carries on as normal.'}</div>`
       : st === 'active' ? `<div class="card" style="margin-top:14px"><div class="sub">Either party can end this agreement with 30 days' written notice.</div><div style="margin-top:10px"><button class="btn" data-act="give-notice">Give notice to end the agreement</button></div></div>` : '';
@@ -515,10 +515,15 @@
       : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
       : st === 'union_vault_confirmed' ? '<div class="note" style="margin-top:14px">Union Vault has confirmed this version. Please confirm below to activate it.</div>'
       : '<div class="note" style="margin-top:14px">This agreement is not active yet. Payouts and your Click List start once you and Union Vault have both confirmed it.</div>';
-    const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
+    const needsDet = !a.partner_confirmed_at && window.UVMarkdown.hasTags(t.body_md), D = S._det || {};
+    const detForm = needsDet ? `<div class="card" style="margin-top:14px"><div class="eyebrow">Your details for this agreement</div><div class="sub" style="margin-bottom:10px">These are added to the agreement above and kept with your signature. They cannot be changed after you sign.</div>
+      <div class="row"><div class="field"><label for="ag-ln">Legal name (individual or company)</label><input id="ag-ln" maxlength="200" autocomplete="organization" value="${esc(D.legal_name || '')}"></div><div class="field"><label for="ag-abn">ABN</label><input id="ag-abn" inputmode="numeric" maxlength="14" placeholder="11 digits" value="${esc(D.abn || '')}"></div></div>
+      <div class="row"><div class="field"><label for="ag-addr">Address</label><input id="ag-addr" maxlength="300" autocomplete="street-address" value="${esc(D.address || '')}"></div><div class="field"><label for="ag-em">Email for notices and statements</label><input id="ag-em" type="email" maxlength="200" autocomplete="email" value="${esc(D.notice_email || '')}"></div></div>
+      <div class="sub" id="ag-err" style="color:var(--red)"></div></div>` : '';
+    const form = a.partner_confirmed_at ? '' : detForm + `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
       <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
-    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md">${window.UVMarkdown.render(t.body_md)}</div>${dlButtons('agr-dl')}${banner}${noticeBox}${form}`;
+    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md" id="agr-body">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, needsDet ? D : a.partner_details))}</div>${dlButtons('agr-dl')}${banner}${noticeBox}${form}`;
   }
   const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given',
     'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
@@ -541,9 +546,9 @@
     const sig = (who, name, at) => at ? `<div><b>${esc(who)}</b> signed as <b style="font-style:italic">${esc(name || '—')}</b> on ${esc(fmtFull(at))}</div>` : `<div class="sub"><b>${esc(who)}</b> has not signed yet</div>`;
     return `<div class="eyebrow">Agreement with ${esc(a.partner_name)}</div>
       <div class="card"><div class="sub">${esc(t.title)} · version ${esc(t.version)} · status: ${esc(STATUS_LABEL[a.status] || a.status)}${a.started_at ? ' · active since ' + esc(fmtFull(a.started_at)) : ''}${a.end_date ? ' · ends ' + esc(fmtFull(a.end_date)) : ''}</div>
-        <div style="margin-top:8px">${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
+        <div style="margin-top:8px">${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${a.partner_details ? `<div class="sub" style="margin:2px 0 6px">${esc(a.partner_details.legal_name)} · ABN ${esc(window.UVMarkdown.spaceAbn(a.partner_details.abn))} · ${esc(a.partner_details.address)} · notices to ${esc(a.partner_details.notice_email)}</div>` : ''}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
         ${dlButtons('agr-dl-admin')}</div>
-      <div class="terms md">${window.UVMarkdown.render(t.body_md)}</div>`;
+      <div class="terms md">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, a.partner_details))}</div>`;
   }
   // Admin: publish versions and confirm for Union Vault
   const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted', ended: 'Ended' };
@@ -789,9 +794,9 @@
     if (act === 'copy') { e.preventDefault(); try { await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied'; } catch (_) {} }
     if (act === 'accept') {
       const chk = document.getElementById('agree-chk');
-      try { const r = await api.rpc('confirm_agreement', { p_terms: el.dataset.id, p_checked: !!(chk && chk.checked), p_name: ((document.getElementById('agree-name') || {}).value || '').trim() });
+      try { const r = await api.rpc('confirm_agreement', { p_terms: el.dataset.id, p_checked: !!(chk && chk.checked), p_name: ((document.getElementById('agree-name') || {}).value || '').trim(), p_details: readDet() });
         S.msg = r && r.ok ? { kind: 'ok', text: r.status === 'active' ? 'Thank you. Your agreement is now active.' : 'Thank you. Your confirmation is recorded. We are waiting for Union Vault to confirm.' }
-          : { kind: 'err', text: ({ confirmation_required: 'Please tick the confirmation box first.', full_name_required: 'Please type your full name (first and last) to sign.', not_current_version: 'A newer version has been published. Please reload and read it.' })[r && r.error] || 'Could not record your confirmation.' };
+          : { kind: 'err', text: ({ confirmation_required: 'Please tick the confirmation box first.', full_name_required: 'Please type your full name (first and last) to sign.', not_current_version: 'A newer version has been published. Please reload and read it.', details_required: 'Please fill in your details above.', bad_legal_name: 'Enter your legal name.', bad_abn: 'Enter a valid 11-digit ABN.', bad_address: 'Enter your address.', bad_email: 'Enter a valid email address.' })[r && r.error] || 'Could not record your confirmation.' };
       } catch (err) { S.msg = { kind: 'err', text: 'Could not record your confirmation: ' + (err.message || err) }; } render();
     }
     if (act === 'uv-confirm') {
@@ -914,7 +919,11 @@
     if (act === 'pk-type') { e.preventDefault(); d.packages[i].price_type = el.dataset.type; rerenderListing(); }
     if (act === 'pk-pop') { const was = d.packages[i].popular; d.packages.forEach(p => { p.popular = false; }); d.packages[i].popular = !was; rerenderListing(); }
   });
-  const agreeReady = () => { const b = document.getElementById('agree-btn'), c = document.getElementById('agree-chk'), n = document.getElementById('agree-name'); if (b && c && n) b.disabled = !(c.checked && /\S+\s+\S+/.test(n.value.trim())); };
+  const agreeReady = () => { const b = document.getElementById('agree-btn'), c = document.getElementById('agree-chk'), n = document.getElementById('agree-name'); if (b && c && n) b.disabled = !(c.checked && /\S+\s+\S+/.test(n.value.trim()) && detailsOk()); };
+  // details typed at signing: read, check and echo into the agreement text
+  const readDet = () => { const v = id => ((document.getElementById(id) || {}).value || '').trim(); return document.getElementById('ag-ln') ? { legal_name: v('ag-ln'), abn: v('ag-abn'), address: v('ag-addr'), notice_email: v('ag-em') } : null; };
+  const detProblem = d => !d ? '' : d.legal_name.length < 2 ? 'Enter your legal name.' : !window.UVMarkdown.abnValid(d.abn) ? 'Enter a valid 11-digit ABN.' : d.address.length < 6 ? 'Enter your address.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.notice_email) ? 'Enter a valid email address.' : '';
+  const detailsOk = () => !document.getElementById('ag-ln') || !detProblem(readDet());
   app.addEventListener('change', async e => {
     const f = e.target && e.target.id === 'pv-file' && e.target.files && e.target.files[0]; if (!f) return;
     const info = document.getElementById('pv-fileinfo'), body = document.getElementById('pv-body'), title = document.getElementById('pv-title');
@@ -925,10 +934,12 @@
     if (!text.trim()) { if (info) info.textContent = 'That file is empty.'; return; }
     if (body) { body.value = text; const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(text); }
     const h = text.match(/^#\s+(.+)$/m); if (title && !title.value && h) title.value = h[1].trim().slice(0, 200);
-    if (info) info.textContent = 'Loaded ' + f.name + ' (' + text.length.toLocaleString('en-AU') + ' characters). Check it below, then publish.';
+    const unk = window.UVMarkdown.unknownTags(text), nTags = (text.match(/\{\{\s*vendor_[a-z_]+\s*\}\}/gi) || []).length;
+    if (info) info.textContent = 'Loaded ' + f.name + ' (' + text.length.toLocaleString('en-AU') + ' characters).' + (nTags ? ' ' + nTags + ' placeholder' + (nTags === 1 ? '' : 's') + ' will be filled in by the vendor when they sign.' : '') + (unk.length ? ' WARNING: these tags are not recognised and will show as written: ' + unk.join(', ') + '.' : '') + ' Check it below, then publish.';
   });
   app.addEventListener('change', e => { const t = e.target; if (t && t.id === 'su-f') { S.suF = t.value; const sb = document.getElementById('su'); if (sb) sb.innerHTML = signupsInner(); return; } if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
-  app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-body') { const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(e.target.value) || '<span class="sub">The agreement appears here as you type or upload.</span>'; return; } if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
+  app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-body') { const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(e.target.value) || '<span class="sub">The agreement appears here as you type or upload.</span>'; return; } if (e.target && /^ag-(ln|abn|addr|em)$/.test(e.target.id)) { S._det = readDet(); const bd = document.getElementById('agr-body'); if (bd) bd.innerHTML = window.UVMarkdown.render(window.UVMarkdown.fill((S._myAgr.terms || {}).body_md, S._det)); const er = document.getElementById('ag-err'); if (er) er.textContent = ''; agreeReady(); return; }
+    if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
     const t = e.target, d = S.draft; if (!d || !t.dataset) return;
     if (t.dataset.k) d[t.dataset.k] = t.value;
