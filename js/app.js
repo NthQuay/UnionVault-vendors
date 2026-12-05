@@ -62,7 +62,7 @@
   const shell = (tabs, body) => `${api.demo ? '<div class="demo">Sample data for design review</div>' : ''}
     <div class="top"><div class="brand">UnionVault<span class="pill">${S.role === 'admin' ? 'Admin' : 'Vendors'}</span></div>
     <div class="tabs">${tabs.map(([k, l]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
-    <div class="who">${esc(S.user && S.user.email)}<span class="av">${esc(S.avatar || '')}</span><a href="#" data-act="signout">Sign out</a></div></div>
+    <div class="who"><span class="em">${esc(S.user && S.user.email)}</span><span class="av">${esc(S.avatar || '')}</span><a href="#" data-act="signout">Sign out</a></div></div>
     <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}<div class="sub" style="margin-top:30px;font-size:12px"><a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a></div></div>`;
   const stat = (icon, l, n, s, col) => `<div class="stat"${col ? ` style="--c:${col}"` : ''}><div class="ic">${icon}</div><div class="l">${l}</div><div class="n">${n}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
 
@@ -640,6 +640,16 @@
   }
 
   // ── routing ──
+  // Tag every table cell with its column name so the phone layout can show each row as a labelled card.
+  function labelTables(root) {
+    (root || document).querySelectorAll('.tablewrap table, #stmtlines table, #bkhist table').forEach(t => {
+      const head = t.querySelector('tr > th'); if (!head) return;
+      const names = [...head.parentElement.children].map(h => h.textContent.trim());
+      t.querySelectorAll('tr').forEach(tr => { if (tr.querySelector(':scope > th')) return;
+        let i = 0; [...tr.children].forEach(td => { if (td.tagName === 'TD' && !td.hasAttribute('colspan') && !td.dataset.label && names[i]) { td.dataset.label = names[i]; const cv = document.createElement('div'); cv.className = 'cv'; while (td.firstChild) cv.appendChild(td.firstChild); td.appendChild(cv); } i += Number(td.getAttribute('colspan') || 1); }); });
+    });
+  }
+  new MutationObserver(() => requestAnimationFrame(() => labelTables(app))).observe(app, { childList: true, subtree: true });
   async function render() {
     try {
       let tabs, body;
