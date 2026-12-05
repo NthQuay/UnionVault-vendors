@@ -428,11 +428,12 @@
     const a = await api.rpc('my_agreement');
     const t = a && a.terms; if (!t) return '<div class="head"><h1>Agreement</h1></div><div class="note">No agreement has been published yet.</div>';
     const st = a.status;
-    const banner = st === 'active' ? `<div class="note ok" style="margin-top:14px">Your agreement is <b>active</b> since ${esc(fmtFull(a.started_at))}. You confirmed on ${esc(fmtFull(a.partner_confirmed_at))} and Union Vault confirmed on ${esc(fmtFull(a.union_vault_confirmed_at))}.</div>`
-      : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You confirmed on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
+    const banner = st === 'active' ? `<div class="note ok" style="margin-top:14px">Your agreement is <b>active</b> since ${esc(fmtFull(a.started_at))}. You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))} and Union Vault confirmed on ${esc(fmtFull(a.union_vault_confirmed_at))}.</div>`
+      : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
       : st === 'union_vault_confirmed' ? '<div class="note" style="margin-top:14px">Union Vault has confirmed this version. Please confirm below to activate it.</div>'
       : '<div class="note" style="margin-top:14px">This agreement is not active yet. Payouts and your Click List start once you and Union Vault have both confirmed it.</div>';
-    const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>I confirm that I have signed this agreement</b><small>Version ${esc(t.version)}. Your confirmation is recorded with the date, time and device.</small></span></label>
+    const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>I confirm that I have signed this agreement</b><small>Version ${esc(t.version)}. Your confirmation is recorded with your typed name, the date, time and device.</small></span></label>
+      <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
     return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms">${esc(t.body_md)}</div>${banner}${form}`;
   }
@@ -455,7 +456,7 @@
     const opts = rows.map(r => `<option value="${esc(r.partner_id)}">${esc(r.name)}</option>`).join('');
     return `<div class="head"><div><h1>Agreements</h1><div class="sub">An agreement is active only when the partner and Union Vault have both confirmed the current version.</div></div></div>
       <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td>
-        <td style="text-align:right">${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No partners yet.</td></tr>'}</table></div>
+        <td style="text-align:right">${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No partners yet.</td></tr>'}</table></div>
       <div class="eyebrow">Publish a new version</div>
       <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
       <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Partnership Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
@@ -675,15 +676,15 @@
     if (act === 'copy') { e.preventDefault(); try { await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied'; } catch (_) {} }
     if (act === 'accept') {
       const chk = document.getElementById('agree-chk');
-      try { const r = await api.rpc('confirm_agreement', { p_terms: el.dataset.id, p_checked: !!(chk && chk.checked) });
+      try { const r = await api.rpc('confirm_agreement', { p_terms: el.dataset.id, p_checked: !!(chk && chk.checked), p_name: ((document.getElementById('agree-name') || {}).value || '').trim() });
         S.msg = r && r.ok ? { kind: 'ok', text: r.status === 'active' ? 'Thank you. Your agreement is now active.' : 'Thank you. Your confirmation is recorded. We are waiting for Union Vault to confirm.' }
-          : { kind: 'err', text: ({ confirmation_required: 'Please tick the confirmation box first.', not_current_version: 'A newer version has been published. Please reload and read it.' })[r && r.error] || 'Could not record your confirmation.' };
+          : { kind: 'err', text: ({ confirmation_required: 'Please tick the confirmation box first.', full_name_required: 'Please type your full name (first and last) to sign.', not_current_version: 'A newer version has been published. Please reload and read it.' })[r && r.error] || 'Could not record your confirmation.' };
       } catch (err) { S.msg = { kind: 'err', text: 'Could not record your confirmation: ' + (err.message || err) }; } render();
     }
     if (act === 'uv-confirm') {
       const chk = document.getElementById('uvchk-' + el.dataset.partner);
-      try { const r = await api.rpc('admin_confirm_agreement', { p_partner: el.dataset.partner, p_terms: el.dataset.terms, p_checked: !!(chk && chk.checked) });
-        S.msg = r && r.ok ? { kind: 'ok', text: r.status === 'active' ? 'Confirmed. The agreement is now active.' : 'Confirmed for Union Vault.' } : { kind: 'err', text: ({ confirmation_required: 'Tick the confirmation box first.', admin_only: 'Admin only.', not_current_version: 'That is no longer the current version.' })[r && r.error] || 'Could not confirm.' };
+      try { const r = await api.rpc('admin_confirm_agreement', { p_partner: el.dataset.partner, p_terms: el.dataset.terms, p_checked: !!(chk && chk.checked), p_name: ((document.getElementById('uvname-' + el.dataset.partner) || {}).value || '').trim() });
+        S.msg = r && r.ok ? { kind: 'ok', text: r.status === 'active' ? 'Confirmed. The agreement is now active.' : 'Confirmed for Union Vault.' } : { kind: 'err', text: ({ confirmation_required: 'Tick the confirmation box first.', full_name_required: 'Type your full name to sign.', admin_only: 'Admin only.', not_current_version: 'That is no longer the current version.' })[r && r.error] || 'Could not confirm.' };
       } catch (err) { S.msg = { kind: 'err', text: err.message || String(err) }; } render();
     }
     if (act === 'publish-agreement') {
@@ -777,8 +778,9 @@
     if (act === 'pk-type') { e.preventDefault(); d.packages[i].price_type = el.dataset.type; rerenderListing(); }
     if (act === 'pk-pop') { const was = d.packages[i].popular; d.packages.forEach(p => { p.popular = false; }); d.packages[i].popular = !was; rerenderListing(); }
   });
-  app.addEventListener('change', e => { if (e.target && e.target.id === 'agree-chk') { const b = document.getElementById('agree-btn'); if (b) b.disabled = !e.target.checked; } });
-  app.addEventListener('input', e => { if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
+  const agreeReady = () => { const b = document.getElementById('agree-btn'), c = document.getElementById('agree-chk'), n = document.getElementById('agree-name'); if (b && c && n) b.disabled = !(c.checked && /\S+\s+\S+/.test(n.value.trim())); };
+  app.addEventListener('change', e => { if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
+  app.addEventListener('input', e => { if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
     const t = e.target, d = S.draft; if (!d || !t.dataset) return;
     if (t.dataset.k) d[t.dataset.k] = t.value;
