@@ -275,33 +275,6 @@
   // Latest click shown; older ones tucked into a dropdown so the list stays short.
   const clickLine = c => `${fmtWhen(c.clicked_at)} <span class="sub">· ${esc(LINKS[c.link] || c.link)}</span>`;
   const clickCell = cl => cl.length < 2 ? clickLine(cl[0]) : `${clickLine(cl[0])}<details style="margin-top:4px"><summary class="sub" style="cursor:pointer">${cl.length - 1} earlier click${cl.length === 2 ? '' : 's'}</summary>${cl.slice(1).map(clickLine).join('<br>')}</details>`;
-  // Small, safe Markdown renderer for agreements: headings, bold/italic, lists, quotes, rules and tables. Everything is escaped first.
-  function mdToHtml(src) {
-    const inline = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>');
-    const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n'), out = [];
-    const isRow = l => /^\s*\|.*\|\s*$/.test(l), isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l) && l.includes('-') && l.includes('|');
-    const cells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
-    let i = 0;
-    while (i < lines.length) {
-      const l = lines[i];
-      if (!l.trim()) { i++; continue; }
-      let m;
-      if (isRow(l) && i + 1 < lines.length && isSep(lines[i + 1])) {
-        const head = cells(l); i += 2; const body = [];
-        while (i < lines.length && isRow(lines[i])) { body.push(cells(lines[i])); i++; }
-        out.push(`<div class="mdtable"><table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
-        continue;
-      }
-      if ((m = l.match(/^(#{1,4})\s+(.*)$/))) { out.push(`<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`); i++; continue; }
-      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
-      if (/^\s*>/.test(l)) { const q = []; while (i < lines.length && /^\s*>/.test(lines[i])) { q.push(lines[i].replace(/^\s*>\s?/, '')); i++; } out.push(`<blockquote>${q.map(x => inline(x)).join('<br>')}</blockquote>`); continue; }
-      if (/^\s*([-*•])\s+/.test(l)) { const it = []; while (i < lines.length && /^\s*([-*•])\s+/.test(lines[i])) { it.push(lines[i].replace(/^\s*([-*•])\s+/, '')); i++; } out.push(`<ul>${it.map(x => `<li>${inline(x)}</li>`).join('')}</ul>`); continue; }
-      if (/^\s*\d+[.)]\s+/.test(l)) { const it = []; while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { it.push(lines[i].replace(/^\s*\d+[.)]\s+/, '')); i++; } out.push(`<ol>${it.map(x => `<li>${inline(x)}</li>`).join('')}</ol>`); continue; }
-      const p = []; while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|\s*>|\s*([-*•])\s+|\s*\d+[.)]\s+|\s*(-{3,}|\*{3,})\s*$)/.test(lines[i]) && !(isRow(lines[i]) && i + 1 < lines.length && isSep(lines[i + 1]))) { p.push(lines[i]); i++; }
-      out.push(`<p>${p.map(x => inline(x)).join('<br>')}</p>`);
-    }
-    return out.join('');
-  }
   // every list in the portal shows the most recent first
   const newest = (rows, key) => (rows || []).slice().sort((a, b) => new Date(b[key]) - new Date(a[key]));
   const SERVICES = { celebrancy_package: 'Celebrancy package', standalone_mc: 'Stand-alone MC' };
@@ -518,7 +491,7 @@
     const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
       <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
-    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md">${mdToHtml(t.body_md)}</div>${banner}${noticeBox}${form}`;
+    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md">${window.UVMarkdown.render(t.body_md)}</div>${banner}${noticeBox}${form}`;
   }
   const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given',
     'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
@@ -902,14 +875,16 @@
     const f = e.target && e.target.id === 'pv-file' && e.target.files && e.target.files[0]; if (!f) return;
     const info = document.getElementById('pv-fileinfo'), body = document.getElementById('pv-body'), title = document.getElementById('pv-title');
     if (f.size > 500000) { if (info) info.textContent = 'That file is too large (over 500 KB). Check it is the agreement text.'; e.target.value = ''; return; }
-    const text = (await f.text()).replace(/^\uFEFF/, '');
+    const okExt = /\.(md|markdown|txt)$/i.test(f.name), okType = !f.type || /^(text\/(markdown|x-markdown|plain)|application\/octet-stream)$/i.test(f.type);
+    if (!okExt || !okType) { if (info) info.textContent = 'Please choose a Markdown file (.md, .markdown or .txt). A Word or PDF file will not work.'; e.target.value = ''; return; }
+    let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer()).replace(/^\uFEFF/, ''); } catch (_) { if (info) info.textContent = 'That file is not UTF-8 text. In your editor choose Save as, encoding UTF-8, then try again.'; e.target.value = ''; return; }
     if (!text.trim()) { if (info) info.textContent = 'That file is empty.'; return; }
-    if (body) { body.value = text; const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = mdToHtml(text); }
+    if (body) { body.value = text; const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(text); }
     const h = text.match(/^#\s+(.+)$/m); if (title && !title.value && h) title.value = h[1].trim().slice(0, 200);
     if (info) info.textContent = 'Loaded ' + f.name + ' (' + text.length.toLocaleString('en-AU') + ' characters). Check it below, then publish.';
   });
   app.addEventListener('change', e => { const t = e.target; if (t && t.id === 'su-f') { S.suF = t.value; const sb = document.getElementById('su'); if (sb) sb.innerHTML = signupsInner(); return; } if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
-  app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-body') { const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = mdToHtml(e.target.value) || '<span class="sub">The agreement appears here as you type or upload.</span>'; return; } if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
+  app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-body') { const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(e.target.value) || '<span class="sub">The agreement appears here as you type or upload.</span>'; return; } if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
     const t = e.target, d = S.draft; if (!d || !t.dataset) return;
     if (t.dataset.k) d[t.dataset.k] = t.value;
