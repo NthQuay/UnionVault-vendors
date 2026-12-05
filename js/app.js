@@ -478,14 +478,31 @@
   }
 
   // ── Download a copy of an agreement (vendor and admin). Adds a signature note once either party has signed. ──
-  function downloadAgreement(a, partnerName, kind) {
-    const slug = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
-    const md = kind === 'md', body = md ? (/^\s*#{1,4}\s/.test(a.terms.body_md || '') ? '' : '# ' + a.terms.title + '\n\n') + window.UVMarkdown.agreementMarkdown(a, partnerName) : window.UVMarkdown.agreementHtml(a, partnerName);
-    const name = ['agreement', slug(partnerName), slug(a.terms.version)].filter(Boolean).join('-') + (md ? '.md' : '.html');
-    const url = URL.createObjectURL(new Blob([body], { type: md ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8' }));
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
     const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
-  const dlButtons = act => `<div style="margin:10px 0 4px"><button class="btn" data-act="${act}" data-kind="html">Download a copy</button> <a href="#" data-act="${act}" data-kind="md" style="margin-left:8px;white-space:nowrap">as Markdown (.md)</a></div>`;
+  async function downloadAgreement(a, partnerName, kind) {
+    const slug = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
+    const base = ['agreement', slug(partnerName), slug(a.terms.version)].filter(Boolean).join('-');
+    if (kind === 'md') {
+      const md = (/^\s*#{1,4}\s/.test(a.terms.body_md || '') ? '' : '# ' + a.terms.title + '\n\n') + window.UVMarkdown.agreementMarkdown(a, partnerName);
+      saveBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), base + '.md'); return;
+    }
+    try { const J = await window.UVPdf.load(); saveBlob(window.UVPdf.build(a, partnerName, J, window.UVMarkdown).output('blob'), base + '.pdf'); }
+    catch (err) { await alertBox('Could not make the PDF', 'Please check your connection and try again. ' + (err && err.message ? '(' + err.message + ')' : '')); }
+  }
+  // small pop-up with one button per choice; resolves the chosen key, or null if closed
+  function choiceBox(title, text, choices) {
+    return new Promise(resolve => {
+      const o = document.createElement('div');
+      o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:99;padding:16px';
+      o.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--surface,#fff);color:var(--ink,inherit);max-width:420px;width:100%;border-radius:14px;padding:22px;box-shadow:0 12px 40px rgba(0,0,0,.3)"><h3 style="margin:0 0 8px;font-family:'Cormorant Garamond',Georgia,serif;font-weight:500;font-size:22px">${esc(title)}</h3><div class="sub" style="margin-bottom:14px">${esc(text)}</div><div style="display:flex;flex-direction:column;gap:8px">${choices.map(c => `<button class="btn${c.primary ? ' primary' : ''}" data-pick="${esc(c.key)}">${esc(c.label)}</button>`).join('')}<button class="btn" data-pick="">Cancel</button></div></div>`;
+      o.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b || e.target === o) { o.remove(); resolve(b && b.dataset.pick ? b.dataset.pick : null); } });
+      document.body.appendChild(o); const f = o.querySelector('[data-pick]'); if (f) f.focus();
+    });
+  }
+  const dlButtons = act => `<div style="margin:10px 0 4px"><button class="btn" data-act="${act}">Download a copy</button></div>`;
 
   async function vendorTerms() {
     const a = await api.rpc('my_agreement');
@@ -766,8 +783,8 @@
     if (act === 'signout') { e.preventDefault(); api.signOut(); }
     if (act === 'tab') { e.preventDefault(); S.tab = el.dataset.tab; render(); }
     if (act === 'range') { S.range = el.dataset.range; render(); }
-    if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, el.dataset.kind); return; }
-    if (act === 'agr-dl-admin') { e.preventDefault(); if (S._admAgr && S._admAgr.terms) downloadAgreement(S._admAgr, S._admAgr.partner_name, el.dataset.kind); return; }
+    if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, 'pdf'); return; }
+    if (act === 'agr-dl-admin') { e.preventDefault(); if (S._admAgr && S._admAgr.terms) { const k = await choiceBox('Download a copy', 'Choose a format.', [{ key: 'pdf', label: 'PDF', primary: true }, { key: 'md', label: 'Markdown (.md) file' }]); if (k) await downloadAgreement(S._admAgr, S._admAgr.partner_name, k); } return; }
     if (act === 'agr-view') { S.agrView = S.agrView === el.dataset.partner ? null : el.dataset.partner; render(); return; }
     if (act === 'copy') { e.preventDefault(); try { await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied'; } catch (_) {} }
     if (act === 'accept') {

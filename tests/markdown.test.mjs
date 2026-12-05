@@ -48,7 +48,7 @@ test('no raw tags other than the allowed set', () => {
 });
 
 // ── downloaded copy of an agreement ──
-const { agreementMarkdown, agreementHtml } = createRequire(import.meta.url)('../js/markdown.js');
+const { agreementMarkdown } = createRequire(import.meta.url)('../js/markdown.js');
 const sample = readFileSync(new URL('./fixtures/agreement-sample.md', import.meta.url), 'utf8');
 const base = { terms: { title: 'Partnership Agreement', version: '2026-12', effective_from: '2026-12-04', body_md: sample } };
 const both = { ...base, partner_confirmed_at: '2026-12-06T02:10:00Z', partner_signed_name: 'Ben Example', union_vault_confirmed_at: '2026-12-07T01:00:00Z', union_vault_signed_name: 'Alex Owner' };
@@ -62,20 +62,46 @@ test('signed by one party: note lists that party and says the other has not sign
   assert.match(md, /\| Storyline Ceremonies \| Ben Example \|/);
   assert.match(md, /Union Vault has not signed yet\./);
 });
-test('signed by both: both names, dates and the version appear in the note and in the HTML file', () => {
+test('signed by both: both names, dates and the version appear in the note', () => {
   const md = agreementMarkdown(both, 'Storyline Ceremonies');
   assert.match(md, /\| Storyline Ceremonies \| Ben Example \| 6 December 2026/);
   assert.match(md, /\| Union Vault \| Alex Owner \| 7 December 2026/);
   assert.doesNotMatch(md, /has not signed yet/);
-  const html = agreementHtml(both, 'Storyline Ceremonies');
+  const html = render(md);
   assert.match(html, /<h3>Electronic signatures<\/h3>/);
   assert.match(html, /<td>Ben Example<\/td>/);
-  assert.match(html, /<th>Party<\/th>/);
-  assert.doesNotMatch(html, /<script|onclick|onerror/i);
 });
 test('typed names cannot inject HTML or break the table', () => {
   const evil = { ...base, partner_confirmed_at: both.partner_confirmed_at, partner_signed_name: '<script>alert(1)</script> A | B' };
-  const html = agreementHtml(evil, 'X');
+  const html = render(agreementMarkdown(evil, 'X'));
   assert.doesNotMatch(html, /<script>alert/);
   assert.match(html, /<td>[^<]*A \| B<\/td>/);
+});
+
+// ── PDF copy ──
+const require_ = createRequire(import.meta.url);
+const { jsPDF } = require_('../js/vendor/jspdf.umd.min.js');
+require_('../js/vendor/jspdf.plugin.autotable.min.js').applyPlugin(jsPDF);
+const MD = require_('../js/markdown.js'), PDF = require_('../js/pdf.js');
+// words are drawn one at a time, so check a phrase word by word
+const has = (t, phrase) => phrase.split(' ').every(w => t.includes(w));
+const pdfText = a => Buffer.from(PDF.build(a, 'Storyline Ceremonies', jsPDF, MD).output('arraybuffer')).toString('latin1');
+
+test('PDF is a real PDF with the agreement text, table cells and signature note', () => {
+  const t = pdfText(both);
+  assert.ok(t.startsWith('%PDF-'));
+  for (const w of ['Partnership Agreement', 'Booking Commission', 'Short & Sweet', 'Electronic signatures', 'Ben Example', 'Alex Owner']) assert.ok(has(t, w), w);
+});
+test('unsigned PDF has no signature note; one-signature PDF says who has not signed', () => {
+  assert.ok(!has(pdfText(base), 'Electronic signatures'));
+  const one = pdfText({ ...base, partner_confirmed_at: both.partner_confirmed_at, partner_signed_name: 'Ben Example' });
+  assert.ok(has(one, 'Ben Example') && has(one, 'Union Vault has not signed yet') && !has(one, 'Alex Owner'));
+});
+test('PDF never contains script or event-handler text from the upload', () => {
+  const t = pdfText(both);
+  assert.ok(!/alert\('xss'\)|onclick|onerror/.test(t));
+});
+test('long agreements paginate', () => {
+  const long = { ...both, terms: { ...both.terms, body_md: Array.from({ length: 120 }, (_, i) => `**${i + 1}.1** Clause text number ${i + 1} that is long enough to take up a fair bit of space on the page when it wraps over lines.`).join('\n\n') } };
+  assert.ok(PDF.build(long, 'S', jsPDF, MD).getNumberOfPages() >= 3);
 });
