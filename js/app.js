@@ -46,6 +46,7 @@
       requestAccess: async f => { const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey }, body: JSON.stringify(f) }); if (!r.ok) throw new Error('request failed'); return r.json(); },
       reviewRequest: async (id, approve, note) => { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request-review', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ id, approve, note }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'review failed'); return j; },
       upload: async (path, blob) => { const { error } = await sb.storage.from('vendor-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (error) throw error; return path; },
+      notifyBank: async () => { try { await sb.functions.invoke('bank-change-notify', { body: {} }); } catch (_) { /* the change is saved either way */ } },
       sendStatement: async (id, dry) => { const { data, error } = await sb.functions.invoke('send-statement', { body: { statement_id: id, dry_run: !!dry } }); if (error) throw error; return data; },
       uploadStmtReceipt: async (path, file) => { const { error } = await sb.storage.from('statement-receipts').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) throw error; return path; },
       receiptUrl: async path => { const { data, error } = await sb.storage.from('statement-receipts').createSignedUrl(path, 300); if (error) throw error; return data.signedUrl; },
@@ -252,9 +253,10 @@
     const { sum } = await loadVendorData();
     const stRows = (await api.rpc('partner_statements')) || [];
     let stm = []; try { stm = (await api.rpc('vendor_statements')) || []; } catch (_) { /* statements not installed yet */ }
+    S._pay = null; try { S._pay = await api.rpc('payment_details_view'); } catch (_) { /* payment details not installed yet */ }
     const agr = await api.rpc('my_agreement');
     const firstQ = stRows.length ? qName(parse(String(stRows[stRows.length - 1].period_start).slice(0, 10))) : '';
-    return `<div class="head"><div><h1>Statements</h1><div class="sub">Your quarterly referral commission</div></div></div>${agr && agr.status !== 'active' && agr.status !== 'ended' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}${vendorStatementCards(stm)}<div class="eyebrow" style="margin-top:14px">Referral commission</div><div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
+    return `<div class="head"><div><h1>Statements</h1><div class="sub">Your quarterly referral commission</div></div></div>${agr && agr.status !== 'active' && agr.status !== 'ended' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}${S._pay ? payCard(S._pay.partner, 'vendor') : ''}${vendorStatementCards(stm)}<div class="eyebrow" style="margin-top:14px">Referral commission</div><div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
   }
   async function vendorClicks() {
     const html = await clickListHtml();
@@ -271,6 +273,23 @@
     if (s.payer === 'none') return 'Nothing is payable for this period.';
     if (who === 'vendor') return s.payer === 'uv' ? `Union Vault owes you ${n}, due ${due}.` : `You owe Union Vault ${n}, due ${due}.`;
     return s.payer === 'uv' ? `Union Vault pays ${esc(s.partner_name || 'the partner')} ${n}, due ${due}.` : `${esc(s.partner_name || 'The partner')} pays Union Vault ${n}, due ${due}.`;
+  };
+  const stRef = s => s.kind === 'final' ? 'SCxUV-FINAL-' + String(s.period_end).slice(0, 4) : 'SCxUV-Q' + (Math.floor((Number(String(s.period_start).slice(5, 7)) - 1) / 3) + 1) + '-' + String(s.period_start).slice(0, 4);
+  const detTable = (d, extra) => `<table class="mini"><tr><td>Account name</td><td>${esc(d.account_name)}</td></tr><tr><td>BSB / Account</td><td>${esc(d.bsb)} / ${esc(d.account_number)}</td></tr>${d.payid ? `<tr><td>PayID</td><td>${esc(d.payid)}</td></tr>` : ''}${extra || ''}</table>`;
+  const changedWarn = d => d && d.changed ? `<div style="margin-top:8px;color:var(--red);font-size:13px"><b>These details changed on ${esc(dayLong(d.changed_at))}.</b> Confirm them by phone before paying.</div>` : '';
+  // "Pay to" box on a statement: d = the payee's details, missing = what to say if they have not been added
+  const payToBox = (d, s, missing) => `<div style="background:var(--surface);border-radius:10px;padding:10px 12px;margin:8px 0"><div class="eyebrow">Pay to</div>${d ? detTable(d, `<tr><td>Reference to use</td><td><b>${esc(stRef(s))}</b></td></tr>`) + changedWarn(d) : `<div class="sub">${esc(missing)}</div>`}</div>`;
+  // Each party's own details: who = 'uv' (admin) or 'vendor'
+  const payCard = (d, who) => {
+    const ed = S.editPay === who, v = k => esc((d && d[k]) || '');
+    const title = who === 'uv' ? 'Union Vault payment details' : 'Your payment details';
+    const sub = who === 'uv' ? 'Shown to a partner whenever they owe Union Vault, and included in the statement email. Only admins can change them.' : 'Where Union Vault pays you. You can change them here whenever you need to.';
+    const head = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><b>${title}</b>${ed ? '' : `<button class="btn sm" data-act="pay-edit" data-who="${who}">${d ? 'Edit' : 'Add details'}</button>`}</div>`;
+    if (!ed) return `<div class="card" style="margin-bottom:14px">${head}<div class="sub" style="margin:2px 0 6px">${sub}</div>${d ? detTable(d) + `<div class="sub" style="margin-top:8px">Last ${d.changed_at ? 'changed' : 'saved'} ${esc(dayLong(d.changed_at || d.updated_at))}.</div>` : '<div class="note">Not added yet.</div>'}</div>`;
+    return `<div class="card" style="margin-bottom:14px">${head}<div class="sub" style="margin:2px 0 10px">${sub}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"><label class="sub">Account name<input id="pd-n" value="${v('account_name')}" maxlength="100"></label><label class="sub">BSB<input id="pd-b" value="${v('bsb')}" maxlength="7" inputmode="numeric" placeholder="000-000"></label><label class="sub">Account number<input id="pd-a" value="${v('account_number')}" maxlength="9" inputmode="numeric"></label>${who === 'uv' ? `<label class="sub">PayID (optional)<input id="pd-p" value="${v('payid')}" maxlength="100"></label>` : ''}</div>
+      <div style="margin-top:10px"><button class="btn primary" data-act="pay-save" data-who="${who}">Save payment details</button> <button class="btn" data-act="pay-cancel">Cancel</button></div>
+      <div class="sub" style="margin-top:6px">${d ? 'When you save a change, ' + (who === 'uv' ? 'your partners are' : 'Union Vault is') + ' emailed that the details changed (the numbers are not in the email), and the change is recorded.' : 'Check the numbers carefully before saving.'}</div></div>`;
   };
   const stTotals = s => `<table class="mini"><tr><td>Referral Commission (Union Vault owes ${s.partner_name ? 'the partner' : 'you'})</td><td style="text-align:right">${money(s.referral_cents)}</td></tr>
     <tr><td>Booking Commission (${s.partner_name ? 'the partner owes' : 'you owe'} Union Vault)</td><td style="text-align:right">${money(-s.booking_cents)}</td></tr>
@@ -291,22 +310,23 @@
     return `<div class="eyebrow">Quarterly statements</div><div class="sub" style="margin:0 0 10px">Issued within 14 days after each Quarter. Amounts are in Australian dollars, ex GST.</div>${rows.map(s => { const [cls, txt] = stState(s); return `<div class="card">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
       <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${esc(stOutcome(s, 'vendor'))}</b></div>
-      ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'sc' ? payForm(s) : s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Union Vault will record its payment here, with the bank receipt.</div>' : ''}
+      ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'sc' ? payToBox(S._pay && S._pay.uv, s, 'Union Vault has not added its payment details yet. Please ask Union Vault before paying.') + payForm(s) : s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Union Vault will record its payment here, with the bank receipt.</div>' : ''}
       <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Every line in this statement</summary>${stLines(s.lines)}</details></div>`; }).join('')}`;
   }
   // Admin: statements ready to issue, and those already issued
   async function adminStatements() {
     const due = (await api.rpc('admin_statements_due')) || [], rows = (await api.rpc('admin_statements')) || [], P = S.stPrev;
+    let uvPay = null; const pPay = {}; try { uvPay = (await api.rpc('payment_details_view')).uv; for (const id of new Set(rows.filter(s => s.status === 'issued' && s.payer === 'uv').map(s => s.partner_id))) pPay[id] = (await api.rpc('payment_details_view', { p_partner: id })).partner; } catch (_) { /* payment details not installed yet */ }
     const prev = !P ? '' : P.error ? `<div class="note">${esc(({ exists: 'That statement has already been issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', agreement_not_ended: 'The agreement has not ended yet.' })[P.error] || 'Could not prepare that statement.')}</div>`
       : `<div class="card" style="border-color:var(--gold)"><div class="eyebrow">Preview (nothing is saved or sent yet)</div><b>${esc(P.partner_name)} · ${esc(stLabel(P))}</b><div style="margin:8px 0">${stTotals({ ...P, partner_name: P.partner_name })}</div><div><b>${stOutcome(P, 'admin')}</b></div>
         <details style="margin-top:10px" open><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(P.lines)}</details>
         <div style="margin-top:12px"><button class="btn primary" data-act="stmt-issue" data-partner="${esc(P.partner_id)}" data-q="${esc(String(P.period_start).slice(0, 10))}" data-final="${P.kind === 'final' ? '1' : ''}">Issue this statement</button> <button class="btn" data-act="stmt-prev-close">Close</button></div>
         <div class="sub" style="margin-top:6px">Once issued the figures are frozen. You can then preview the email and send it.</div></div>`;
-    return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${prev}
+    return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${payCard(uvPay, 'uv')}${prev}
       <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
         <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>
-        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' ? payForm(s) : ''}
+        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' ? (s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') : '') + payForm(s) : ''}
         <div style="margin-top:10px">${!s.email_sent_at ? `<button class="btn" data-act="stmt-email" data-id="${esc(s.id)}">Preview and send email</button>` : ''}</div>
         <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
   }
@@ -842,6 +862,15 @@
     if (act === 'signout') { e.preventDefault(); api.signOut(); }
     if (act === 'tab') { e.preventDefault(); S.tab = el.dataset.tab; render(); }
     if (act === 'range') { S.range = el.dataset.range; render(); }
+    if (act === 'pay-edit') { S.editPay = el.dataset.who; render(); return; }
+    if (act === 'pay-cancel') { S.editPay = null; render(); return; }
+    if (act === 'pay-save') {
+      const who = el.dataset.who, g = id => ((document.getElementById(id) || {}).value || '').trim();
+      const say = { bad_name: 'Enter the account name.', bad_bsb: 'The BSB must be 6 digits, like 062-000.', bad_account: 'The account number must be 5 to 9 digits.', bad_payid: 'That PayID does not look right.', admin_only: 'Only admins can change Union Vault details.' };
+      try { const r = who === 'uv' ? await api.rpc('admin_save_uv_details', { p_name: g('pd-n'), p_bsb: g('pd-b'), p_acct: g('pd-a'), p_payid: g('pd-p') }) : await api.rpc('save_my_payment_details', { p_name: g('pd-n'), p_bsb: g('pd-b'), p_acct: g('pd-a') });
+        if (r && r.ok) { S.editPay = null; S.msg = { kind: 'ok', text: r.unchanged ? 'Nothing changed.' : 'Payment details saved.' }; if (!r.first && !r.unchanged) api.notifyBank(); } else { await alertBox('Could not save', say[r && r.error] || 'Check the details and try again.'); return; }
+      } catch (err) { S.msg = { kind: 'err', text: 'Could not save: ' + (err.message || err) }; } render(); return;
+    }
     if (act === 'stmt-preview') { try { S.stPrev = await api.rpc('admin_statement_preview', { p_partner: el.dataset.partner, p_q: el.dataset.q, p_final: !!el.dataset.final }); } catch (err) { S.stPrev = { error: 'failed' }; } render(); return; }
     if (act === 'stmt-prev-close') { S.stPrev = null; render(); return; }
     if (act === 'stmt-issue') {
