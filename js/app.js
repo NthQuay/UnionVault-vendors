@@ -806,6 +806,7 @@
     });
   }
   new MutationObserver(() => requestAnimationFrame(() => labelTables(app))).observe(app, { childList: true, subtree: true });
+  { const v = document.getElementById('ver'); if (v) v.textContent = (window.PORTAL_CONFIG || {}).version || ''; }
   async function render() {
     try {
       let tabs, body;
