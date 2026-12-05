@@ -35,6 +35,7 @@
       },
       signOut: async () => { await sb.auth.signOut(); location.reload(); },
       rpc: async (name, args) => { const { data, error } = await sb.rpc(name, args || {}); if (error) throw error; return data; },
+      sendNotice: async (partnerId) => { const { data, error } = await sb.functions.invoke('send-agreement-notice', { body: { partner_id: partnerId } }); if (error) throw error; return data; },
       select: async (table, o) => {
         let q = sb.from(table).select('*');
         if (o && o.eq) Object.entries(o.eq).forEach(([k, v]) => { q = q.eq(k, v); });
@@ -266,6 +267,7 @@
     return `<tr><td colspan="5" style="background:var(--surface)"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
       <label class="sub">Service<br><select id="bk-svc">${Object.entries(SERVICES).map(([k, l]) => `<option value="${k}" ${k === svc ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="sub">Price paid, ex GST, not including add-ons ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
+      <label class="sub">Deposit due date<br><input id="bk-dep" type="date" value="${bk && bk.deposit_due_date ? String(bk.deposit_due_date).slice(0, 10) : ''}" style="width:170px"></label>
       <div><div class="sub">Union Vault commission (5%)</div><b id="bk-comm">${fee ? money(Math.round(Number(fee) * 5)) : '—'}</b></div>
       <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px">Not booked after all</a>` : ''}</div></div>
       <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></td></tr>`;
@@ -289,7 +291,7 @@
       <div class="sub" style="margin:10px 0">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Several clicks by the same couple are listed together. Use it to confirm which enquiries came through Union Vault. Always available, for every quarter.</div>
       <div class="tablewrap"><table><tr><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Latest click</th><th>Booked</th></tr>${groups.map(g => {
         const ref = g.clicks[0].couple_ref, bk = ref && (S._bk || {})[ref], on = bk && bk.status === 'active', open = S.bkOpen === ref;
-        const cell = !ref ? '' : on ? `<b>${esc(SERVICES[bk.service])}</b><br>${money(bk.vendor_fee_cents)} ex GST<br><span class="sub">Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</span><br><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a>`
+        const cell = !ref ? '' : on ? `<b>${esc(SERVICES[bk.service])}</b><br>${money(bk.vendor_fee_cents)} ex GST<br><span class="sub">Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}<br>Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</span><br><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a>`
           : `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;margin:0"><input type="checkbox" data-act="bk-open" data-ref="${ref}" ${open ? 'checked' : ''}> Booked</label>${bk ? '<div class="sub">Withdrawn earlier</div>' : ''}`;
         return `<tr><td>${g.first_names ? esc(g.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(g.wedding_date)}</td><td>${esc(g.email_start || '')}</td><td>${clickCell(g.clicks)}</td><td>${cell}</td></tr>${open ? bookingForm(ref, bk, on) : ''}${S.bkHist === ref ? `<tr><td colspan="5" id="bkhist" class="sub">Loading…</td></tr>` : ''}`;
       }).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
@@ -424,20 +426,40 @@
     return diff;
   }
 
+  // "Are you sure?" popup (a promise that resolves true/false)
+  function confirmBox(title, text, okLabel) {
+    return new Promise(resolve => {
+      const o = document.createElement('div');
+      o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:99;padding:16px';
+      o.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--surface,#fff);color:var(--text,inherit);max-width:440px;width:100%;border-radius:14px;padding:22px;box-shadow:0 12px 40px rgba(0,0,0,.3)"><h3 style="margin:0 0 8px;font-family:var(--serif,Georgia,serif);font-weight:500">${esc(title)}</h3><div class="sub" style="font-size:14px;line-height:1.5">${text}</div><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn" data-x="0">Cancel</button><button class="btn primary" data-x="1">${esc(okLabel)}</button></div></div>`;
+      o.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b || e.target === o) { o.remove(); resolve(!!b && b.dataset.x === '1'); } });
+      document.body.appendChild(o); const ok = o.querySelector('[data-x="0"]'); if (ok) ok.focus();
+    });
+  }
+  async function giveNotice(partnerId) {
+    const r = await api.rpc('give_notice', partnerId ? { p_partner: partnerId } : {});
+    if (!r || !r.ok) return { kind: 'err', text: ({ already_given: 'Notice has already been given.', not_active: 'The agreement is not active, so notice cannot be given.', admin_only: 'Admin only.' })[r && r.error] || 'Could not record the notice.' };
+    let mailed = true; try { const m = await api.sendNotice(partnerId || r.partner_id); mailed = !m || m.ok !== false; } catch (_) { mailed = false; }
+    return { kind: 'ok', text: 'Notice recorded. The agreement ends on ' + fmtFull(r.end_date) + '.' + (mailed ? ' A confirmation email has been sent.' : ' The email could not be sent. Please email the other party yourself.') };
+  }
+
   async function vendorTerms() {
     const a = await api.rpc('my_agreement');
     const t = a && a.terms; if (!t) return '<div class="head"><h1>Agreement</h1></div><div class="note">No agreement has been published yet.</div>';
     const st = a.status;
-    const banner = st === 'active' ? `<div class="note ok" style="margin-top:14px">Your agreement is <b>active</b> since ${esc(fmtFull(a.started_at))}. You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))} and Union Vault confirmed on ${esc(fmtFull(a.union_vault_confirmed_at))}.</div>`
+    const noticeBox = (st === 'active' || st === 'ended') && a.end_date
+      ? `<div class="note" style="margin-top:14px">${a.notice_given_by === 'partner' ? 'You gave' : 'Union Vault gave'} notice on ${esc(fmtFull(a.notice_given_at))}. The agreement ${st === 'ended' ? 'ended' : 'ends'} on <b>${esc(fmtFull(a.end_date))}</b>.${st === 'ended' ? ' Statements and your Click List stay available until the final settlement is paid.' : ' Until then everything carries on as normal.'}</div>`
+      : st === 'active' ? `<div class="card" style="margin-top:14px"><div class="sub">Either party can end this agreement with 30 days' written notice.</div><div style="margin-top:10px"><button class="btn" data-act="give-notice">Give notice to end the agreement</button></div></div>` : '';
+    const banner = st === 'ended' ? '<div class="note" style="margin-top:14px">This agreement has ended.</div>' : st === 'active' ? `<div class="note ok" style="margin-top:14px">Your agreement is <b>active</b> since ${esc(fmtFull(a.started_at))}. You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))} and Union Vault confirmed on ${esc(fmtFull(a.union_vault_confirmed_at))}.</div>`
       : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
       : st === 'union_vault_confirmed' ? '<div class="note" style="margin-top:14px">Union Vault has confirmed this version. Please confirm below to activate it.</div>'
       : '<div class="note" style="margin-top:14px">This agreement is not active yet. Payouts and your Click List start once you and Union Vault have both confirmed it.</div>';
     const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>I confirm that I have signed this agreement</b><small>Version ${esc(t.version)}. Your confirmation is recorded with your typed name, the date, time and device.</small></span></label>
       <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
-    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms">${esc(t.body_md)}</div>${banner}${form}`;
+    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms">${esc(t.body_md)}</div>${banner}${noticeBox}${form}`;
   }
-  const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement',
+  const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given',
     'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
     'export.click_list_csv': 'Click List downloaded', 'export.statement_csv': 'Statement downloaded', 'export.admin_referral_export': 'Admin referral export viewed' };
   const auditDetail = d => { d = d || {}; const bits = [];
@@ -450,13 +472,13 @@
       <div class="tablewrap"><table><tr><th>When</th><th>What</th><th>Partner</th><th>Details</th></tr>${rows.map(r => `<tr><td>${esc(fmtWhen(r.at))}</td><td>${esc(AUDIT_LABEL[r.action] || r.action)}</td><td>${esc(r.partner_name || '—')}</td><td class="sub">${esc(auditDetail(r.detail))}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">Nothing recorded yet.</td></tr>'}</table></div>`;
   }
   // Admin: publish versions and confirm for Union Vault
-  const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted' };
+  const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted', ended: 'Ended' };
   async function adminAgreements() {
     const rows = (await api.rpc('admin_agreements')) || [];
     const opts = rows.map(r => `<option value="${esc(r.partner_id)}">${esc(r.name)}</option>`).join('');
     return `<div class="head"><div><h1>Agreements</h1><div class="sub">An agreement is active only when the partner and Union Vault have both confirmed the current version.</div></div></div>
-      <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td>
-        <td style="text-align:right">${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No partners yet.</td></tr>'}</table></div>
+      <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th>Ends</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td><td>${r.end_date ? esc(fmtDay(r.end_date)) + '<div class="sub">notice by ' + (r.notice_given_by === 'partner' ? 'partner' : 'Union Vault') + '</div>' : '—'}</td>
+        <td style="text-align:right">${r.status === 'active' && !r.end_date ? `<button class="btn sm" data-act="admin-notice" data-partner="${esc(r.partner_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Give notice</button>` : ''}${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">No partners yet.</td></tr>'}</table></div>
       <div class="eyebrow">Publish a new version</div>
       <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
       <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Partnership Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
@@ -703,13 +725,23 @@
     if (act === 'ledger-partner') { S.ledgerPartner = el.dataset.id; render(); }
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'give-notice') {
+      if (!(await confirmBox('End the agreement?', 'This gives Union Vault 30 days\' written notice that you are ending the agreement. It ends 30 days from today, and we will email you both. This cannot be undone.', 'Yes, give notice'))) return;
+      S.msg = await giveNotice(null); render();
+    }
+    if (act === 'admin-notice') {
+      if (!(await confirmBox('Give notice for Union Vault?', 'This gives ' + esc(el.dataset.name) + ' 30 days\' written notice on behalf of Union Vault. The agreement ends 30 days from today, and ' + esc(el.dataset.name) + ' is emailed. This cannot be undone.', 'Yes, give notice'))) return;
+      S.msg = await giveNotice(el.dataset.partner); render();
+    }
     if (act === 'bk-open') { if (el.tagName !== 'INPUT') e.preventDefault(); S.bkOpen = S.bkOpen === el.dataset.ref && el.tagName === 'INPUT' ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'bk-cancel') { S.bkOpen = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'bk-save') {
       const fee = Math.round(Number((document.getElementById('bk-fee') || {}).value) * 100), svc = (document.getElementById('bk-svc') || {}).value;
+      const dep = ((document.getElementById('bk-dep') || {}).value || '');
       if (!(fee >= 100)) { alert('Enter the price the couple paid (ex GST, not including add-ons).'); return; }
-      const r = await api.rpc('vendor_set_booking', { p_couple_ref: el.dataset.ref, p_service: svc, p_fee_cents: fee });
-      if (r && r.error) { alert('Could not save that booking (' + r.error + ').'); return; }
+      if (!dep) { alert('Enter the date the deposit is due.'); return; }
+      const r = await api.rpc('vendor_set_booking', { p_couple_ref: el.dataset.ref, p_service: svc, p_fee_cents: fee, p_deposit_due: dep });
+      if (r && r.error) { alert(({ after_end_date: 'This agreement has ended, so only bookings with a deposit due on or before the end date can be reported.', bad_deposit_date: 'That deposit date does not look right.' })[r.error] || 'Could not save that booking (' + r.error + ').'); return; }
       S.bkOpen = null; render();
     }
     if (act === 'bk-withdraw') { e.preventDefault(); if (!confirm('Mark this couple as not booked? The history stays on record.')) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
@@ -717,7 +749,7 @@
       e.preventDefault(); S.bkHist = S.bkHist === el.dataset.ref ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner();
       const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
         const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated' };
-        h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
+        h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Deposit due</th><th>Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${x.deposit_due_date ? esc(fmtDay(x.deposit_due_date)) : '—'}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
     }
     if (act === 'cl-csv') {
       const groups = clGroups(), rows = groups, cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';

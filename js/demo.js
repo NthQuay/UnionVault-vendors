@@ -16,7 +16,7 @@ window.PORTAL_DEMO = function (kind) {
       { name: 'Ceremony + MC', included: 'Everything in Classic · MC for your reception · Run sheet & timings', price_type: 'fixed', price_min: 1800, unit: 'package', note: '', visible: true, popular: true },
       { name: 'Extra MC time', included: 'Add-on for longer receptions', price_type: 'fixed', price_min: 120, unit: 'hour', note: '', visible: true, popular: false },
       { name: 'Elopement', included: '', price_type: 'request', unit: 'package', note: '', visible: false, popular: false }] };
-  const BK = [{ couple_ref: 'priya.d@****', service: 'celebrancy_package', vendor_fee_cents: 125000, commission_cents: 6250, status: 'active', late: false, settles_quarter: '2026-10-01', reported_at: '2026-11-20T03:00:00Z', updated_at: '2026-11-22T03:00:00Z', edits: 1 }];
+  const BK = [{ couple_ref: 'priya.d@****', service: 'celebrancy_package', vendor_fee_cents: 125000, commission_cents: 6250, deposit_due_date: '2026-12-20', status: 'active', late: false, settles_quarter: '2026-10-01', reported_at: '2026-11-20T03:00:00Z', updated_at: '2026-11-22T03:00:00Z', edits: 1 }];
   const BKH = [{ ref: 'priya.d@****', at: '2026-11-20T03:00:00Z', action: 'reported', service: 'celebrancy_package', vendor_fee_cents: 120000, commission_cents: 6000, status: 'active' }, { ref: 'priya.d@****', at: '2026-11-22T03:00:00Z', action: 'edited', service: 'celebrancy_package', vendor_fee_cents: 125000, commission_cents: 6250, status: 'active' }];
   const R = {
     is_admin: kind === 'admin',
@@ -31,14 +31,16 @@ window.PORTAL_DEMO = function (kind) {
     vendor_click_list_access: kind === 'vendor',
     vendor_bookings: () => BK.slice(),
     vendor_booking_history_for: ({ p_couple_ref }) => BKH.filter(h => h.ref === p_couple_ref).reverse(),
-    vendor_set_booking: ({ p_couple_ref, p_service, p_fee_cents }) => { const c = Math.round(p_fee_cents * 0.05), now = new Date().toISOString(); let b = BK.find(x => x.couple_ref === p_couple_ref);
+    vendor_set_booking: ({ p_couple_ref, p_service, p_fee_cents, p_deposit_due }) => { const c = Math.round(p_fee_cents * 0.05), now = new Date().toISOString(); let b = BK.find(x => x.couple_ref === p_couple_ref);
       const act = !b ? 'reported' : b.status === 'withdrawn' ? 'reinstated' : 'edited';
       if (!b) { b = { couple_ref: p_couple_ref, reported_at: now, edits: 0, late: false, settles_quarter: '2026-10-01' }; BK.push(b); } else if (act === 'edited') b.edits += 1;
-      Object.assign(b, { service: p_service, vendor_fee_cents: p_fee_cents, commission_cents: c, status: 'active', updated_at: now }); BKH.push({ ref: p_couple_ref, at: now, action: act, service: p_service, vendor_fee_cents: p_fee_cents, commission_cents: c, status: 'active' }); return { ok: true, commission_cents: c }; },
+      Object.assign(b, { deposit_due_date: p_deposit_due, service: p_service, vendor_fee_cents: p_fee_cents, commission_cents: c, status: 'active', updated_at: now }); BKH.push({ ref: p_couple_ref, deposit_due_date: p_deposit_due, at: now, action: act, service: p_service, vendor_fee_cents: p_fee_cents, commission_cents: c, status: 'active' }); return { ok: true, commission_cents: c }; },
     vendor_withdraw_booking: ({ p_couple_ref }) => { const b = BK.find(x => x.couple_ref === p_couple_ref); if (b) { b.status = 'withdrawn'; BKH.push({ ref: p_couple_ref, at: new Date().toISOString(), action: 'withdrawn', service: b.service, vendor_fee_cents: b.vendor_fee_cents, commission_cents: b.commission_cents, status: 'withdrawn' }); } return { ok: true }; },
-    my_agreement: { status: 'not_accepted', started_at: null, partner_confirmed_at: null, union_vault_confirmed_at: null,
+    my_agreement: () => { const o = { ...R._MYAG_PLACEHOLDER }; if (/[?&]agreement=active/.test(location.search)) Object.assign(o, { status: 'active', started_at: '2026-12-07T01:00:00Z', partner_confirmed_at: '2026-12-06T02:10:00Z', partner_signed_name: 'Ben Example', union_vault_confirmed_at: '2026-12-07T01:00:00Z' }); if (/[?&]agreement=notice/.test(location.search)) Object.assign(o, { status: 'active', started_at: '2026-12-07T01:00:00Z', partner_confirmed_at: '2026-12-06T02:10:00Z', partner_signed_name: 'Ben Example', union_vault_confirmed_at: '2026-12-07T01:00:00Z', notice_given_at: '2026-12-20T01:00:00Z', notice_given_by: 'partner', end_date: '2027-01-19' }); return o; },
+    give_notice: { ok: true, by: 'partner', end_date: '2027-01-19', partner_id: 'p1' },
+    _MYAG_PLACEHOLDER: { status: 'not_accepted', started_at: null, partner_confirmed_at: null, union_vault_confirmed_at: null,
       terms: { id: 't1', version: '2026-12', title: 'Partnership Agreement: Union Vault and Storyline Ceremonies (sample)', effective_from: '2026-12-04', body_md: 'This is sample text for design review.\n\n1. Commission is paid quarterly in arrears.\n2. The Click List is available at all times.\n3. ...' } },
-    admin_agreements: [{ partner_id: 'p1', name: 'Storyline Ceremonies', terms_id: 't1', version: '2026-12', status: 'partner_confirmed', started_at: null, partner_confirmed_at: '2026-12-06T02:10:00Z', union_vault_confirmed_at: null },
+    admin_agreements: [{ partner_id: 'p1', name: 'Storyline Ceremonies', terms_id: 't1', version: '2026-12', status: /[?&]agreement=active/.test(location.search) ? 'active' : 'partner_confirmed', started_at: null, partner_confirmed_at: '2026-12-06T02:10:00Z', union_vault_confirmed_at: /[?&]agreement=active/.test(location.search) ? '2026-12-07T01:00:00Z' : null },
       { partner_id: 'p2', name: 'Jordan Leef Photography', terms_id: 't0', version: 'standard-2026-11', status: 'active', started_at: '2026-11-20T01:00:00Z', partner_confirmed_at: '2026-11-19T22:00:00Z', union_vault_confirmed_at: '2026-11-20T01:00:00Z' }],
     admin_audit_log: [
       { at: '2026-12-06T02:40:00Z', action: 'agreement.partner_confirmed', partner_name: 'Storyline Ceremonies', detail: {} },
