@@ -281,10 +281,10 @@
     const fee = bk && bk.status === 'active' ? (bk.vendor_fee_cents / 100).toFixed(2) : '', svc = bk ? bk.service : 'celebrancy_package';
     return `<div class="bkform"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
       <label class="sub">Service<br><select id="bk-svc">${Object.entries(SERVICES).map(([k, l]) => `<option value="${k}" ${k === svc ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="sub">Price paid, ex GST, not including add-ons ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
+      <label class="sub">Price paid, ex GST ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
       <label class="sub">Deposit due date<br><input id="bk-dep" type="date" value="${bk && bk.deposit_due_date ? String(bk.deposit_due_date).slice(0, 10) : ''}" style="width:170px"></label>
       <div><div class="sub">Booking Commission (5%)</div><b id="bk-comm">${fee ? money(Math.round(Number(fee) * 5)) : '—'}</b></div>
-      <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px">Booking cancelled</a>` : ''}</div></div>
+      <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px;white-space:nowrap">Booking cancelled</a>` : ''}</div></div>
       <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></div>`;
   }
   // One row per couple: every click by the same account is listed under it, newest first.
@@ -458,15 +458,16 @@
   }
 
   // "Are you sure?" popup (a promise that resolves true/false)
-  function confirmBox(title, text, okLabel) {
+  function confirmBox(title, text, okLabel, noCancel) {
     return new Promise(resolve => {
       const o = document.createElement('div');
       o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:99;padding:16px';
-      o.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--surface,#fff);color:var(--text,inherit);max-width:440px;width:100%;border-radius:14px;padding:22px;box-shadow:0 12px 40px rgba(0,0,0,.3)"><h3 style="margin:0 0 8px;font-family:var(--serif,Georgia,serif);font-weight:500">${esc(title)}</h3><div class="sub" style="font-size:14px;line-height:1.5">${text}</div><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn" data-x="0">Cancel</button><button class="btn primary" data-x="1">${esc(okLabel)}</button></div></div>`;
+      o.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--surface,#fff);color:var(--text,inherit);max-width:440px;width:100%;border-radius:14px;padding:22px;box-shadow:0 12px 40px rgba(0,0,0,.3)"><h3 style="margin:0 0 8px;font-family:var(--serif,Georgia,serif);font-weight:500">${esc(title)}</h3><div class="sub" style="font-size:14px;line-height:1.5">${text}</div><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">${noCancel ? '' : '<button class="btn" data-x="0">Cancel</button>'}<button class="btn primary" data-x="1">${esc(okLabel)}</button></div></div>`;
       o.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b || e.target === o) { o.remove(); resolve(!!b && b.dataset.x === '1'); } });
-      document.body.appendChild(o); const ok = o.querySelector('[data-x="0"]'); if (ok) ok.focus();
+      document.body.appendChild(o); const ok = o.querySelector('[data-x="0"]') || o.querySelector('[data-x="1"]'); if (ok) ok.focus();
     });
   }
+  const alertBox = (title, text) => confirmBox(title, esc(text), 'OK', true);
   async function giveNotice(partnerId) {
     const r = await api.rpc('give_notice', partnerId ? { p_partner: partnerId } : {});
     if (!r || !r.ok) return { kind: 'err', text: ({ already_given: 'Notice has already been given.', not_active: 'The agreement is not active, so notice cannot be given.', admin_only: 'Admin only.' })[r && r.error] || 'Could not record the notice.' };
@@ -783,23 +784,23 @@
     if (act === 'bk-save') {
       const fee = Math.round(Number((document.getElementById('bk-fee') || {}).value) * 100), svc = (document.getElementById('bk-svc') || {}).value;
       const dep = ((document.getElementById('bk-dep') || {}).value || '');
-      if (!(fee >= 100)) { alert('Enter the price the couple paid (ex GST, not including add-ons).'); return; }
-      if (!dep) { alert('Enter the date the deposit is due.'); return; }
+      if (!(fee >= 100)) { await alertBox('Price needed', 'Enter the price the couple paid, ex GST.'); return; }
+      if (!dep) { await alertBox('Date needed', 'Enter the date the deposit is due.'); return; }
       const r = await api.rpc('vendor_set_booking', { p_couple_ref: el.dataset.ref, p_service: svc, p_fee_cents: fee, p_deposit_due: dep });
-      if (r && r.error) { alert(({ after_end_date: 'This agreement has ended, so only bookings with a deposit due on or before the end date can be reported.', bad_deposit_date: 'That deposit date does not look right.' })[r.error] || 'Could not save that booking (' + r.error + ').'); return; }
+      if (r && r.error) { await alertBox('Could not save', ({ after_end_date: 'This agreement has ended, so only bookings with a deposit due on or before the end date can be reported.', bad_deposit_date: 'That deposit date does not look right.' })[r.error] || 'Could not save that booking (' + r.error + ').'); return; }
       S.bkOpen = null; render();
     }
     if (act === 'dep-open') { e.preventDefault(); S.depOpen = el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'dep-cancel') { S.depOpen = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'dep-save' || act === 'dep-clear') {
       e.preventDefault(); const d = act === 'dep-clear' ? null : ((document.getElementById('dep-date') || {}).value || '');
-      if (act === 'dep-save' && !d) { alert('Enter the date the deposit was paid.'); return; }
-      if (act === 'dep-clear' && !confirm('Mark this deposit as not paid? The change stays in the history.')) return;
+      if (act === 'dep-save' && !d) { await alertBox('Date needed', 'Enter the date the deposit was paid.'); return; }
+      if (act === 'dep-clear' && !(await confirmBox('Mark deposit as not paid?', 'The change stays in the history.', 'Not paid'))) return;
       const r = await api.rpc('vendor_confirm_deposit', { p_couple_ref: el.dataset.ref, p_paid: d });
-      if (r && r.error) { alert(({ bad_paid_date: 'That date does not look right. It cannot be in the future or before the couple clicked.', after_end_date: 'This agreement has ended. Only deposits paid on or before the end date can be confirmed.' })[r.error] || 'Could not save that (' + r.error + ').'); return; }
+      if (r && r.error) { await alertBox('Could not save', ({ bad_paid_date: 'That date does not look right. It cannot be in the future or before the couple clicked.', after_end_date: 'This agreement has ended. Only deposits paid on or before the end date can be confirmed.' })[r.error] || 'Could not save that (' + r.error + ').'); return; }
       S.depOpen = null; render();
     }
-    if (act === 'bk-withdraw') { e.preventDefault(); if (!confirm('Mark this booking as cancelled? The history stays on record.')) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
+    if (act === 'bk-withdraw') { e.preventDefault(); if (!(await confirmBox('Booking cancelled?', 'This marks the booking as cancelled. The history stays on record.', 'Booking cancelled'))) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
     if (act === 'bk-hist') {
       e.preventDefault(); S.bkHist = S.bkHist === el.dataset.ref ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner();
       const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
