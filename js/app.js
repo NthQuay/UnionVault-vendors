@@ -223,6 +223,7 @@
     const { sum, refs } = await loadVendorData();
     const link = `${C.appUrl}/?ref=${encodeURIComponent(sum.code)}`;
     const stRows = (await api.rpc('partner_statements')) || [];
+    const agr = await api.rpc('my_agreement');
     const qLab = r => qName(parse(String(r.period_start).slice(0, 10)));
     const unpaidQs = stRows.filter(r => !r.paid && Number(r.earned_cents) > 0).map(qLab).reverse();   // oldest first
     const owedWhen = unpaidQs.length ? (unpaidQs.length === 1 ? unpaidQs[0] : unpaidQs[0] + ' – ' + unpaidQs[unpaidQs.length - 1]) : '';
@@ -237,7 +238,7 @@
       <div class="tablewrap"><table><tr><th>Referred user</th><th>Signed up</th><th>Plan</th><th>Status</th></tr>${(refs || []).map(r => { const st = r.cancel_state === 'ended' ? 'Cancelled' : r.cancel_state === 'requested' ? 'Cancelling' : (status[r.subscription_status] || r.subscription_status); return `<tr><td class="mono">${esc(r.anon_id)}</td><td>${fmtDay(r.signed_up_at)}</td><td>${planText(r.plan_months, r.plan_amount_cents)}</td><td>${esc(st)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="sub">No sign-ups yet.</td></tr>'}</table></div>
       <div class="sub" style="margin-top:8px">Referred users are shown by an anonymous ID only — no names or emails.</div>
       ${await clickListHtml()}
-      <div class="eyebrow">Quarterly statements</div><div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
+      <div class="eyebrow">Quarterly statements</div>${agr && agr.status !== 'active' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}<div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
   }
   // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
   // Available at all times, every quarter, with a CSV download. The email domain is hidden on the server.
@@ -402,6 +403,18 @@
     const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>I confirm that I have signed this agreement</b><small>Version ${esc(t.version)}. Your confirmation is recorded with the date, time and device.</small></span></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
     return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms">${esc(t.body_md)}</div>${banner}${form}`;
+  }
+  const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement',
+    'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
+    'export.click_list_csv': 'Click List downloaded', 'export.statement_csv': 'Statement downloaded', 'export.admin_referral_export': 'Admin referral export viewed' };
+  const auditDetail = d => { d = d || {}; const bits = [];
+    ['rate', 'basis', 'attribution_days', 'commission_months', 'active', 'click_list_enabled', 'referral_enabled', 'vendor_id'].forEach(k => { if (d[k]) bits.push(k.replace(/_/g, ' ') + ': ' + (d[k][0] == null ? '—' : d[k][0]) + ' → ' + (d[k][1] == null ? '—' : d[k][1])); });
+    if (d.version) bits.push('version ' + d.version); if (d.total_cents != null) bits.push(money(d.total_cents)); if (d.rows != null) bits.push(d.rows + ' rows'); if (d.vendor) bits.push(d.vendor); if (d.has_receipt) bits.push('receipt attached'); if (d.code) bits.push(d.code);
+    return bits.join(' · '); };
+  async function adminAudit() {
+    const rows = (await api.rpc('admin_audit_log', { p_limit: 300 })) || [];
+    return `<div class="head"><div><h1>Audit</h1><div class="sub">Agreement confirmations, rate changes, payouts and exports. Permanent: entries cannot be edited or deleted.</div></div></div>
+      <div class="tablewrap"><table><tr><th>When</th><th>What</th><th>Partner</th><th>Details</th></tr>${rows.map(r => `<tr><td>${esc(fmtWhen(r.at))}</td><td>${esc(AUDIT_LABEL[r.action] || r.action)}</td><td>${esc(r.partner_name || '—')}</td><td class="sub">${esc(auditDetail(r.detail))}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">Nothing recorded yet.</td></tr>'}</table></div>`;
   }
   // Admin: publish versions and confirm for Union Vault
   const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted' };
@@ -576,8 +589,8 @@
     try {
       let tabs, body;
       if (S.role === 'admin') { const nReq = ((await api.rpc('admin_vendor_requests')) || []).filter(r => r.status === 'pending').length;
-        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['agreements', 'Agreements'], ['export', 'Export']]; if (!['payouts', 'requests', 'ledger', 'users', 'export', 'agreements'].includes(S.tab)) S.tab = 'overview';
-        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
+        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
+        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
         const flags = await api.rpc('partner_summary') || {};
         tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); if (flags.referral_enabled !== false) tabs.push(['referrals', 'Referrals']); tabs.push(['agreement', 'Agreement']);
@@ -662,6 +675,7 @@
       const lines = [['Date & time (ISO)', 'First names', 'Wedding date', 'Partial email', 'Link clicked'].map(cell).join(',')].concat(rows.map(r => [r.clicked_at, r.first_names, r.wedding_date, r.email_start, LINKS[r.link] || r.link].map(cell).join(',')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'union-vault-click-list-' + clRange().name + '.csv';
       document.body.appendChild(a); a.click(); a.remove();
+      try { await api.rpc('log_export', { p_kind: 'click_list_csv', p_partner: null, p_rows: rows.length }); } catch (_) { /* logging must never block a download */ }
     }
     if (act === 'export-vendor') { S.exportVendor = el.dataset.id; render(); }
     if (act === 'export-csv') {
