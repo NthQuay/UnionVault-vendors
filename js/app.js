@@ -795,7 +795,7 @@
     if (act === 'dep-save' || act === 'dep-clear') {
       e.preventDefault(); const d = act === 'dep-clear' ? null : ((document.getElementById('dep-date') || {}).value || '');
       if (act === 'dep-save' && !d) { await alertBox('Date needed', 'Enter the date the deposit was paid.'); return; }
-      if (act === 'dep-clear' && !(await confirmBox('Mark deposit as not paid?', 'The change stays in the history.', 'Not paid'))) return;
+      if (act === 'dep-clear' && !(await confirmBox('Mark deposit as not paid?', 'The change stays in the history.', 'Confirm'))) return;
       const r = await api.rpc('vendor_confirm_deposit', { p_couple_ref: el.dataset.ref, p_paid: d });
       if (r && r.error) { await alertBox('Could not save', ({ bad_paid_date: 'That date does not look right. It cannot be in the future or before the couple clicked.', after_end_date: 'This agreement has ended. Only deposits paid on or before the end date can be confirmed.' })[r.error] || 'Could not save that (' + r.error + ').'); return; }
       S.depOpen = null; render();
