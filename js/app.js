@@ -800,7 +800,7 @@
       if (r && r.error) { await alertBox('Could not save', ({ bad_paid_date: 'That date does not look right. It cannot be in the future or before the couple clicked.', after_end_date: 'This agreement has ended. Only deposits paid on or before the end date can be confirmed.' })[r.error] || 'Could not save that (' + r.error + ').'); return; }
       S.depOpen = null; render();
     }
-    if (act === 'bk-withdraw') { e.preventDefault(); if (!(await confirmBox('Booking cancelled?', 'This marks the booking as cancelled. The history stays on record.', 'Booking cancelled'))) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
+    if (act === 'bk-withdraw') { e.preventDefault(); if (!(await confirmBox('Booking cancelled?', 'This marks the booking as cancelled. The history stays on record.', 'Confirm'))) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
     if (act === 'bk-hist') {
       e.preventDefault(); S.bkHist = S.bkHist === el.dataset.ref ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner();
       const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
