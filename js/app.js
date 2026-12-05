@@ -477,10 +477,20 @@
     return { kind: 'ok', text: 'Notice recorded. The agreement ends on ' + fmtFull(r.end_date) + '.' + (mailed ? ' A confirmation email has been sent.' : ' The email could not be sent. Please email the other party yourself.') };
   }
 
+  // ── Download a copy of an agreement (vendor and admin). Adds a signature note once either party has signed. ──
+  function downloadAgreement(a, partnerName, kind) {
+    const slug = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
+    const md = kind === 'md', body = md ? (/^\s*#{1,4}\s/.test(a.terms.body_md || '') ? '' : '# ' + a.terms.title + '\n\n') + window.UVMarkdown.agreementMarkdown(a, partnerName) : window.UVMarkdown.agreementHtml(a, partnerName);
+    const name = ['agreement', slug(partnerName), slug(a.terms.version)].filter(Boolean).join('-') + (md ? '.md' : '.html');
+    const url = URL.createObjectURL(new Blob([body], { type: md ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8' }));
+    const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  const dlButtons = act => `<div style="margin:10px 0 4px"><button class="btn" data-act="${act}" data-kind="html">Download a copy</button> <a href="#" data-act="${act}" data-kind="md" style="margin-left:8px;white-space:nowrap">as Markdown (.md)</a></div>`;
+
   async function vendorTerms() {
     const a = await api.rpc('my_agreement');
     const t = a && a.terms; if (!t) return '<div class="head"><h1>Agreement</h1></div><div class="note">No agreement has been published yet.</div>';
-    const st = a.status;
+    const st = a.status; S._myAgr = a; try { const ps = await api.rpc('partner_summary'); S._myName = ps && ps.name; } catch (_) { S._myName = null; }
     const noticeBox = (st === 'active' || st === 'ended') && a.end_date
       ? `<div class="note" style="margin-top:14px">${a.notice_given_by === 'partner' ? 'You gave' : 'Union Vault gave'} notice on ${esc(fmtFull(a.notice_given_at))}. The agreement ${st === 'ended' ? 'ended' : 'ends'} on <b>${esc(fmtFull(a.end_date))}</b>.${st === 'ended' ? ' Statements and your Click List stay available until the final settlement is paid.' : ' Until then everything carries on as normal.'}</div>`
       : st === 'active' ? `<div class="card" style="margin-top:14px"><div class="sub">Either party can end this agreement with 30 days' written notice.</div><div style="margin-top:10px"><button class="btn" data-act="give-notice">Give notice to end the agreement</button></div></div>` : '';
@@ -491,7 +501,7 @@
     const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
       <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
-    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md">${window.UVMarkdown.render(t.body_md)}</div>${banner}${noticeBox}${form}`;
+    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md">${window.UVMarkdown.render(t.body_md)}</div>${dlButtons('agr-dl')}${banner}${noticeBox}${form}`;
   }
   const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given',
     'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
@@ -505,6 +515,19 @@
     return `<div class="head"><div><h1>Audit</h1><div class="sub">Agreement confirmations, rate changes, payouts and exports. Permanent: entries cannot be edited or deleted.</div></div></div>
       <div class="tablewrap"><table><tr><th>When</th><th>What</th><th>Partner</th><th>Details</th></tr>${rows.map(r => `<tr><td>${esc(fmtWhen(r.at))}</td><td>${esc(AUDIT_LABEL[r.action] || r.action)}</td><td>${esc(r.partner_name || '—')}</td><td class="sub">${esc(auditDetail(r.detail))}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">Nothing recorded yet.</td></tr>'}</table></div>`;
   }
+  // Admin: read one partner's agreement with who signed and when, and download it
+  async function adminAgreementView() {
+    if (!S.agrView) return '';
+    const a = await api.rpc('admin_agreement_copy', { p_partner: S.agrView });
+    if (!a || a.error) return `<div class="note">${a && a.error === 'no_agreement' ? 'No agreement has been published for this partner yet.' : 'Could not load that agreement.'}</div>`;
+    S._admAgr = a; const t = a.terms;
+    const sig = (who, name, at) => at ? `<div><b>${esc(who)}</b> signed as <b style="font-style:italic">${esc(name || '—')}</b> on ${esc(fmtFull(at))}</div>` : `<div class="sub"><b>${esc(who)}</b> has not signed yet</div>`;
+    return `<div class="eyebrow">Agreement with ${esc(a.partner_name)}</div>
+      <div class="card"><div class="sub">${esc(t.title)} · version ${esc(t.version)} · status: ${esc(STATUS_LABEL[a.status] || a.status)}${a.started_at ? ' · active since ' + esc(fmtFull(a.started_at)) : ''}${a.end_date ? ' · ends ' + esc(fmtFull(a.end_date)) : ''}</div>
+        <div style="margin-top:8px">${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
+        ${dlButtons('agr-dl-admin')}</div>
+      <div class="terms md">${window.UVMarkdown.render(t.body_md)}</div>`;
+  }
   // Admin: publish versions and confirm for Union Vault
   const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted', ended: 'Ended' };
   async function adminAgreements() {
@@ -512,7 +535,8 @@
     const opts = rows.map(r => `<option value="${esc(r.partner_id)}">${esc(r.name)}</option>`).join('');
     return `<div class="head"><div><h1>Agreements</h1><div class="sub">An agreement is active only when the partner and Union Vault have both confirmed the current version.</div></div></div>
       <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th>Ends</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td><td>${r.end_date ? esc(fmtDay(r.end_date)) + '<div class="sub">notice by ' + (r.notice_given_by === 'partner' ? 'partner' : 'Union Vault') + '</div>' : '—'}</td>
-        <td style="text-align:right">${r.status === 'active' && !r.end_date ? `<button class="btn sm" data-act="admin-notice" data-partner="${esc(r.partner_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Give notice</button>` : ''}${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">No partners yet.</td></tr>'}</table></div>
+        <td style="text-align:right">${r.terms_id ? `<button class="btn sm" data-act="agr-view" data-partner="${esc(r.partner_id)}" style="margin-right:6px">${S.agrView === r.partner_id ? 'Hide' : 'View'}</button>` : ''}${r.status === 'active' && !r.end_date ? `<button class="btn sm" data-act="admin-notice" data-partner="${esc(r.partner_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Give notice</button>` : ''}${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">No partners yet.</td></tr>'}</table></div>
+      ${await adminAgreementView()}
       <div class="eyebrow">Publish a new version</div>
       <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
       <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Partnership Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
@@ -742,6 +766,9 @@
     if (act === 'signout') { e.preventDefault(); api.signOut(); }
     if (act === 'tab') { e.preventDefault(); S.tab = el.dataset.tab; render(); }
     if (act === 'range') { S.range = el.dataset.range; render(); }
+    if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, el.dataset.kind); return; }
+    if (act === 'agr-dl-admin') { e.preventDefault(); if (S._admAgr && S._admAgr.terms) downloadAgreement(S._admAgr, S._admAgr.partner_name, el.dataset.kind); return; }
+    if (act === 'agr-view') { S.agrView = S.agrView === el.dataset.partner ? null : el.dataset.partner; render(); return; }
     if (act === 'copy') { e.preventDefault(); try { await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied'; } catch (_) {} }
     if (act === 'accept') {
       const chk = document.getElementById('agree-chk');

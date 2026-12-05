@@ -57,5 +57,27 @@
     }
     return out.join('');
   }
-  return { render, stripHtml };
+  const sigWhen = iso => new Date(iso).toLocaleString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Brisbane', timeZoneName: 'short' });
+  const cell = x => String(x == null ? '' : x).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+  function agreementMarkdown(a, partnerName) {
+    const t = a.terms, rows = [];
+    if (a.partner_confirmed_at) rows.push([partnerName || 'Partner', a.partner_signed_name || '—', sigWhen(a.partner_confirmed_at)]);
+    if (a.union_vault_confirmed_at) rows.push(['Union Vault', a.union_vault_signed_name || '—', sigWhen(a.union_vault_confirmed_at)]);
+    let md = String(t.body_md || '').replace(/\s+$/, '');
+    if (!rows.length) return md + '\n';
+    const waiting = [!a.partner_confirmed_at ? (partnerName || 'The partner') : null, !a.union_vault_confirmed_at ? 'Union Vault' : null].filter(Boolean);
+    md += '\n\n---\n\n## Electronic signatures\n\nThis agreement (version ' + cell(t.version) + ') was signed electronically in the Vendor Portal. Each signatory typed their full name and ticked the box "By checking this box, I agree to the terms of this agreement". The portal recorded the typed name, the date and the time.\n\n| Party | Signed by (typed name) | Date and time |\n| --- | --- | --- |\n' + rows.map(r => '| ' + r.map(cell).join(' | ') + ' |').join('\n') + '\n';
+    if (waiting.length) md += '\n' + waiting.join(' and ') + ' ' + (waiting.length > 1 ? 'have' : 'has') + ' not signed yet.\n';
+    return md;
+  }
+  function agreementHtml(a, partnerName) {
+    const t = a.terms;
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(t.title) + '</title><style>'
+      + 'body{font:15px/1.6 Georgia,"Times New Roman",serif;color:#2c2a27;max-width:820px;margin:32px auto;padding:0 20px}h1,h2,h3,h4,h5{font-family:Helvetica,Arial,sans-serif;font-weight:600;line-height:1.3;margin:22px 0 8px}'
+      + 'h2{font-size:24px}h3{font-size:19px}h4,h5{font-size:16px}p{margin:0 0 10px}table{border-collapse:collapse;width:100%;font:13px/1.45 Helvetica,Arial,sans-serif;margin:0 0 14px}th,td{border:1px solid #e0d6c4;padding:7px 10px;text-align:left;vertical-align:top}th{background:#c4a67a;color:#fff}'
+      + 'blockquote{margin:0 0 10px;padding:6px 12px;border-left:3px solid #c4a67a;background:#faf6ef}hr{border:0;border-top:1px solid #d9cfbd;margin:26px 0}.meta{font:12px Helvetica,Arial,sans-serif;color:#8e8576;margin:0 0 20px}@media print{body{margin:0}}'
+      + '</style></head><body><div class="meta">Version ' + esc(t.version) + ' · effective ' + esc(String(t.effective_from).slice(0, 10)) + ' · copy downloaded ' + esc(sigWhen(new Date().toISOString())) + '</div>'
+      + (/^\s*#{1,4}\s/.test(t.body_md || '') ? '' : '<h2>' + esc(t.title) + '</h2>') + render(agreementMarkdown(a, partnerName)) + '</body></html>';
+  }
+  return { render, stripHtml, agreementMarkdown, agreementHtml };
 });

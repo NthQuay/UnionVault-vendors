@@ -46,3 +46,36 @@ test('no raw tags other than the allowed set', () => {
   const allowed = new Set(['div','table','thead','tbody','tr','th','td','h2','h3','h4','h5','p','b','i','code','ul','ol','li','br','hr','blockquote','a','pre']);
   for (const t of html.matchAll(/<\/?([a-z0-9]+)/g)) assert.ok(allowed.has(t[1]), t[1]);
 });
+
+// ── downloaded copy of an agreement ──
+const { agreementMarkdown, agreementHtml } = createRequire(import.meta.url)('../js/markdown.js');
+const sample = readFileSync(new URL('./fixtures/agreement-sample.md', import.meta.url), 'utf8');
+const base = { terms: { title: 'Partnership Agreement', version: '2026-12', effective_from: '2026-12-04', body_md: sample } };
+const both = { ...base, partner_confirmed_at: '2026-12-06T02:10:00Z', partner_signed_name: 'Ben Example', union_vault_confirmed_at: '2026-12-07T01:00:00Z', union_vault_signed_name: 'Alex Owner' };
+
+test('unsigned copy has no signature note', () => {
+  assert.doesNotMatch(agreementMarkdown(base, 'Storyline Ceremonies'), /Electronic signatures/);
+});
+test('signed by one party: note lists that party and says the other has not signed', () => {
+  const md = agreementMarkdown({ ...base, partner_confirmed_at: both.partner_confirmed_at, partner_signed_name: 'Ben Example' }, 'Storyline Ceremonies');
+  assert.match(md, /## Electronic signatures/);
+  assert.match(md, /\| Storyline Ceremonies \| Ben Example \|/);
+  assert.match(md, /Union Vault has not signed yet\./);
+});
+test('signed by both: both names, dates and the version appear in the note and in the HTML file', () => {
+  const md = agreementMarkdown(both, 'Storyline Ceremonies');
+  assert.match(md, /\| Storyline Ceremonies \| Ben Example \| 6 December 2026/);
+  assert.match(md, /\| Union Vault \| Alex Owner \| 7 December 2026/);
+  assert.doesNotMatch(md, /has not signed yet/);
+  const html = agreementHtml(both, 'Storyline Ceremonies');
+  assert.match(html, /<h3>Electronic signatures<\/h3>/);
+  assert.match(html, /<td>Ben Example<\/td>/);
+  assert.match(html, /<th>Party<\/th>/);
+  assert.doesNotMatch(html, /<script|onclick|onerror/i);
+});
+test('typed names cannot inject HTML or break the table', () => {
+  const evil = { ...base, partner_confirmed_at: both.partner_confirmed_at, partner_signed_name: '<script>alert(1)</script> A | B' };
+  const html = agreementHtml(evil, 'X');
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /<td>[^<]*A \| B<\/td>/);
+});
