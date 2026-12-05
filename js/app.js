@@ -241,7 +241,7 @@
   function signupsInner() {
     const all = S._refs || [], f = S.suF || 'all', rows = all.filter(r => f === 'all' || r._st === f);
     const n = k => k === 'all' ? all.length : all.filter(r => r._st === k).length;
-    return `<div class="fchips">${SU_FILTERS.map(([k, l]) => `<button class="fchip${f === k ? ' on' : ''}" data-act="su-f" data-f="${k}">${l} ${n(k)}</button>`).join('')}</div>
+    return `<div class="fsel"><label>Show<select id="su-f">${SU_FILTERS.map(([k, l]) => `<option value="${k}"${f === k ? ' selected' : ''}>${l} (${n(k)})</option>`).join('')}</select></label></div>
       <div class="rows">${rows.map(r => { const [lab, cls] = SU_TAG[r._st] || SU_TAG.other;
         return `<div class="rw"><div class="rw-l"><div class="mono">${esc(r.anon_id)}</div><div class="sub">${r.plan_months ? planText(r.plan_months, r.plan_amount_cents) : 'No plan yet'}</div></div><div class="rw-r"><span class="tag ${cls}">${lab}</span><div class="sub">${fmtDay(r.signed_up_at)}</div></div></div>`; }).join('') || '<div class="rw sub">No sign-ups here yet.</div>'}</div>`;
   }
@@ -853,7 +853,7 @@
     if (act === 'pk-pop') { const was = d.packages[i].popular; d.packages.forEach(p => { p.popular = false; }); d.packages[i].popular = !was; rerenderListing(); }
   });
   const agreeReady = () => { const b = document.getElementById('agree-btn'), c = document.getElementById('agree-chk'), n = document.getElementById('agree-name'); if (b && c && n) b.disabled = !(c.checked && /\S+\s+\S+/.test(n.value.trim())); };
-  app.addEventListener('change', e => { const t = e.target; if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
+  app.addEventListener('change', e => { const t = e.target; if (t && t.id === 'su-f') { S.suF = t.value; const sb = document.getElementById('su'); if (sb) sb.innerHTML = signupsInner(); return; } if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
   app.addEventListener('input', e => { if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
     const t = e.target, d = S.draft; if (!d || !t.dataset) return;
