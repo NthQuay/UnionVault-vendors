@@ -63,7 +63,7 @@
     <div class="top"><div class="brand">UnionVault<span class="pill">${S.role === 'admin' ? 'Admin' : 'Vendors'}</span></div>
     <div class="tabs">${tabs.map(([k, l]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <div class="who"><span class="em">${esc(S.user && S.user.email)}</span><span class="av">${esc(S.avatar || '')}</span><a href="#" data-act="signout">Sign out</a></div></div>
-    <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}<div class="sub" style="margin-top:30px;font-size:12px"><a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a></div></div>`;
+    <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}${['overview', 'agreement'].includes(S.tab) ? `<div class="sub" style="margin-top:30px;font-size:12px"><a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a></div>` : ''}</div>`;
   const stat = (icon, l, n, s, col) => `<div class="stat"${col ? ` style="--c:${col}"` : ''}><div class="ic">${icon}</div><div class="l">${l}</div><div class="n">${n}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
 
   // ── login ──
@@ -486,7 +486,7 @@
       : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
       : st === 'union_vault_confirmed' ? '<div class="note" style="margin-top:14px">Union Vault has confirmed this version. Please confirm below to activate it.</div>'
       : '<div class="note" style="margin-top:14px">This agreement is not active yet. Payouts and your Click List start once you and Union Vault have both confirmed it.</div>';
-    const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>I confirm that I have signed this agreement</b><small>Version ${esc(t.version)}. Your confirmation is recorded with your typed name, the date, time and device.</small></span></label>
+    const form = a.partner_confirmed_at ? '' : `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
       <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
     return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms">${esc(t.body_md)}</div>${banner}${noticeBox}${form}`;
