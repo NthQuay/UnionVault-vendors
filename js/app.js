@@ -272,7 +272,7 @@
     const due = s.due_date ? dayLong(s.due_date) : '14 days after it is issued';
     if (s.payer === 'none') return 'Nothing is payable for this period.';
     if (who === 'vendor') return s.payer === 'uv' ? `Union Vault owes you ${n}, due ${due}.` : `You owe Union Vault ${n}, due ${due}.`;
-    return s.payer === 'uv' ? `Union Vault pays ${esc(s.partner_name || 'the partner')} ${n}, due ${due}.` : `${esc(s.partner_name || 'The partner')} pays Union Vault ${n}, due ${due}.`;
+    return s.payer === 'uv' ? `You owe ${esc(s.partner_name || 'the partner')} ${n}, due ${due}.` : `${esc(s.partner_name || 'The partner')} owes you ${n}, due ${due}.`;
   };
   const stRef = s => s.kind === 'final' ? 'SCxUV-FINAL-' + String(s.period_end).slice(0, 4) : 'SCxUV-Q' + (Math.floor((Number(String(s.period_start).slice(5, 7)) - 1) / 3) + 1) + '-' + String(s.period_start).slice(0, 4);
   const detTable = (d, extra) => `<table class="mini"><tr><td>Account name</td><td>${esc(d.account_name)}</td></tr><tr><td>BSB / Account</td><td>${esc(d.bsb)} / ${esc(d.account_number)}</td></tr>${d.payid ? `<tr><td>PayID</td><td>${esc(d.payid)}</td></tr>` : ''}${extra || ''}</table>`;
@@ -291,13 +291,13 @@
       <div style="margin-top:10px"><button class="btn primary" data-act="pay-save" data-who="${who}">Save payment details</button> <button class="btn" data-act="pay-cancel">Cancel</button></div>
       <div class="sub" style="margin-top:6px">${d ? 'When you save a change, ' + (who === 'uv' ? 'your partners are' : 'Union Vault is') + ' emailed that the details changed (the numbers are not in the email), and the change is recorded.' : 'Check the numbers carefully before saving.'}</div></div>`;
   };
-  const stTotals = s => `<table class="mini"><tr><td>Referral Commission (Union Vault owes ${s.partner_name ? 'the partner' : 'you'})</td><td style="text-align:right">${money(s.referral_cents)}</td></tr>
-    <tr><td>Booking Commission (${s.partner_name ? 'the partner owes' : 'you owe'} Union Vault)</td><td style="text-align:right">${money(-s.booking_cents)}</td></tr>
-    ${Number(s.adjustment_cents) ? `<tr><td>Adjustment: bookings cancelled after an earlier statement</td><td style="text-align:right">${money(-s.adjustment_cents)}</td></tr>` : ''}
-    <tr><td><b>Net</b></td><td style="text-align:right"><b>${money(s.net_cents)}</b></td></tr></table>`;
-  const stLines = lines => { const L = lines || []; if (!L.length) return '<div class="sub">No activity in this period.</div>'; const row = l => l.type === 'referral' ? ['Referral Commission', (l.kind === 'reversal' ? 'Refund or reversal, ' : 'Subscription, ') + fmtDay(l.at), l.commission_cents]
-      : l.type === 'booking' ? ['Booking Commission', (SERVICES[l.service] || l.service) + ' · ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') + (l.late ? ' (late)' : ''), -l.commission_cents]
-      : ['Adjustment', (SERVICES[l.service] || l.service) + ' · ' + (l.reason || ''), -l.commission_cents];
+  const stTotals = s => { const k = s.partner_name ? -1 : 1; return `<table class="mini"><tr><td>Referral Commission (Union Vault owes ${s.partner_name ? 'the partner' : 'you'})</td><td style="text-align:right">${money(k * s.referral_cents)}</td></tr>
+    <tr><td>Booking Commission (${s.partner_name ? 'the partner owes' : 'you owe'} Union Vault)</td><td style="text-align:right">${money(-k * s.booking_cents)}</td></tr>
+    ${Number(s.adjustment_cents) ? `<tr><td>Adjustment: bookings cancelled after an earlier statement</td><td style="text-align:right">${money(-k * s.adjustment_cents)}</td></tr>` : ''}
+    <tr><td><b>Net</b></td><td style="text-align:right"><b>${money(k * s.net_cents)}</b></td></tr></table>`; };
+  const stLines = (lines, admin) => { const L = lines || [], k = admin ? -1 : 1; if (!L.length) return '<div class="sub">No activity in this period.</div>'; const row = l => l.type === 'referral' ? ['Referral Commission', (l.kind === 'reversal' ? 'Refund or reversal, ' : 'Subscription, ') + fmtDay(l.at), k * l.commission_cents]
+      : l.type === 'booking' ? ['Booking Commission', (SERVICES[l.service] || l.service) + ' · ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') + (l.late ? ' (late)' : ''), -k * l.commission_cents]
+      : ['Adjustment', (SERVICES[l.service] || l.service) + ' · ' + (l.reason || ''), -k * l.commission_cents];
     return `<div class="tablewrap"><table><tr><th>Type</th><th>Detail</th><th style="text-align:right">Amount</th></tr>${L.map(l => { const [a, b, c] = row(l); return `<tr><td>${esc(a)}</td><td class="sub">${esc(b)}</td><td style="text-align:right">${money(c)}</td></tr>`; }).join('')}</table></div>`; };
   const payForm = s => `<div class="bkform" style="margin-top:10px"><div class="sub" style="margin-bottom:6px">After you pay, record it here: the date, the bank reference and the bank receipt (PDF or screenshot).</div>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="sub">Date paid<br><input id="sp-d-${esc(s.id)}" type="date" max="${todayIso()}" style="width:160px"></label>
@@ -319,16 +319,16 @@
     let uvPay = null; const pPay = {}; try { uvPay = (await api.rpc('payment_details_view')).uv; for (const id of new Set(rows.filter(s => s.status === 'issued' && s.payer === 'uv').map(s => s.partner_id))) pPay[id] = (await api.rpc('payment_details_view', { p_partner: id })).partner; } catch (_) { /* payment details not installed yet */ }
     const prev = !P ? '' : P.error ? `<div class="note">${esc(({ exists: 'That statement has already been issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', agreement_not_ended: 'The agreement has not ended yet.' })[P.error] || 'Could not prepare that statement.')}</div>`
       : `<div class="card" style="border-color:var(--gold)"><div class="eyebrow">Preview (nothing is saved or sent yet)</div><b>${esc(P.partner_name)} · ${esc(stLabel(P))}</b><div style="margin:8px 0">${stTotals({ ...P, partner_name: P.partner_name })}</div><div><b>${stOutcome(P, 'admin')}</b></div>
-        <details style="margin-top:10px" open><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(P.lines)}</details>
+        <details style="margin-top:10px" open><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(P.lines, true)}</details>
         <div style="margin-top:12px"><button class="btn primary" data-act="stmt-issue" data-partner="${esc(P.partner_id)}" data-q="${esc(String(P.period_start).slice(0, 10))}" data-final="${P.kind === 'final' ? '1' : ''}">Issue this statement</button> <button class="btn" data-act="stmt-prev-close">Close</button></div>
         <div class="sub" style="margin-top:6px">Once issued the figures are frozen. You can then preview the email and send it.</div></div>`;
     return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${payCard(uvPay, 'uv')}${prev}
       <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
         <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>
-        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' ? (s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') : '') + payForm(s) : ''}
+        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : ''}
         <div style="margin-top:10px">${!s.email_sent_at ? `<button class="btn" data-act="stmt-email" data-id="${esc(s.id)}">Preview and send email</button>` : ''}</div>
-        <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
+        <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines, true)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
   }
   // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
   // Available at all times, every quarter, with a CSV download. The email domain is hidden on the server.
