@@ -256,6 +256,9 @@
     S._bk = {}; try { ((await api.rpc('vendor_bookings')) || []).forEach(b => { S._bk[b.couple_ref] = b; }); } catch (_) { /* booking reports not installed yet */ }
     return `<div class="eyebrow">Click list</div><div id="cl">${clickListInner()}</div>`;
   }
+  // Latest click shown; older ones tucked into a dropdown so the list stays short.
+  const clickLine = c => `${fmtWhen(c.clicked_at)} <span class="sub">· ${esc(LINKS[c.link] || c.link)}</span>`;
+  const clickCell = cl => cl.length < 2 ? clickLine(cl[0]) : `${clickLine(cl[0])}<details style="margin-top:4px"><summary class="sub" style="cursor:pointer">${cl.length - 1} earlier click${cl.length === 2 ? '' : 's'}</summary>${cl.slice(1).map(clickLine).join('<br>')}</details>`;
   const SERVICES = { celebrancy_package: 'Celebrancy package', standalone_mc: 'Stand-alone MC' };
   const bkCommission = fee => Math.round(fee * 5) / 100;   // fee in cents -> 5% in cents (display only; the database calculates the real figure)
   function bookingForm(ref, bk, on) {
@@ -284,11 +287,11 @@
     const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '<span class="sub">not entered</span>';
     return `<div class="seg" style="margin-top:0">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<button class="${q === k ? 'on' : ''}" data-act="cl-q" data-q="${k}">${l}</button>`).join('')}</div>
       <div class="sub" style="margin:10px 0">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Several clicks by the same couple are listed together. Use it to confirm which enquiries came through Union Vault. Always available, for every quarter.</div>
-      <div class="tablewrap"><table><tr><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Clicks (newest first)</th><th>Booked</th></tr>${groups.map(g => {
+      <div class="tablewrap"><table><tr><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Latest click</th><th>Booked</th></tr>${groups.map(g => {
         const ref = g.clicks[0].couple_ref, bk = ref && (S._bk || {})[ref], on = bk && bk.status === 'active', open = S.bkOpen === ref;
         const cell = !ref ? '' : on ? `<b>${esc(SERVICES[bk.service])}</b><br>${money(bk.vendor_fee_cents)} ex GST<br><span class="sub">Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</span><br><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a>`
           : `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;margin:0"><input type="checkbox" data-act="bk-open" data-ref="${ref}" ${open ? 'checked' : ''}> Booked</label>${bk ? '<div class="sub">Withdrawn earlier</div>' : ''}`;
-        return `<tr><td>${g.first_names ? esc(g.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(g.wedding_date)}</td><td>${esc(g.email_start || '')}</td><td>${g.clicks.map(c => `${fmtWhen(c.clicked_at)} <span class="sub">· ${esc(LINKS[c.link] || c.link)}</span>`).join('<br>')}</td><td>${cell}</td></tr>${open ? bookingForm(ref, bk, on) : ''}${S.bkHist === ref ? `<tr><td colspan="5" id="bkhist" class="sub">Loading…</td></tr>` : ''}`;
+        return `<tr><td>${g.first_names ? esc(g.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(g.wedding_date)}</td><td>${esc(g.email_start || '')}</td><td>${clickCell(g.clicks)}</td><td>${cell}</td></tr>${open ? bookingForm(ref, bk, on) : ''}${S.bkHist === ref ? `<tr><td colspan="5" id="bkhist" class="sub">Loading…</td></tr>` : ''}`;
       }).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
       <div style="margin-top:12px"><button class="btn primary" data-act="cl-csv" ${groups.length ? '' : 'disabled'}>Download CSV</button></div>
       <div class="sub" style="margin-top:8px">Couples are told before they click that you will see their first names, wedding date and the part of their email before the @. Use this only to match enquiries and calculate commission, as set out in your agreement.</div>`;
