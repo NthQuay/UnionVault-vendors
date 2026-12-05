@@ -514,7 +514,8 @@
       <div class="eyebrow">Publish a new version</div>
       <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
       <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Partnership Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
-      <div class="field"><label for="pv-body">Agreement text</label><textarea id="pv-body" rows="10" placeholder="Paste the agreement text (Markdown or plain text)"></textarea></div>
+      <div class="field"><label for="pv-file">Upload the agreement (.md file)</label><input type="file" id="pv-file" accept=".md,.markdown,.txt,text/markdown,text/plain"><div class="sub" id="pv-fileinfo" style="margin-top:4px">Choose the file and its text fills the box below. You can still edit it before publishing.</div></div>
+      <div class="field"><label for="pv-body">Agreement text</label><textarea id="pv-body" rows="10" placeholder="Or paste the agreement text (Markdown or plain text)"></textarea></div>
       <div class="sub" style="margin:6px 0 10px">Publishing a new version means partners must confirm it again, and payouts stay blocked until both sides have.</div>
       <button class="btn primary" data-act="publish-agreement">Publish version</button></div>`;
   }
@@ -867,6 +868,16 @@
     if (act === 'pk-pop') { const was = d.packages[i].popular; d.packages.forEach(p => { p.popular = false; }); d.packages[i].popular = !was; rerenderListing(); }
   });
   const agreeReady = () => { const b = document.getElementById('agree-btn'), c = document.getElementById('agree-chk'), n = document.getElementById('agree-name'); if (b && c && n) b.disabled = !(c.checked && /\S+\s+\S+/.test(n.value.trim())); };
+  app.addEventListener('change', async e => {
+    const f = e.target && e.target.id === 'pv-file' && e.target.files && e.target.files[0]; if (!f) return;
+    const info = document.getElementById('pv-fileinfo'), body = document.getElementById('pv-body'), title = document.getElementById('pv-title');
+    if (f.size > 500000) { if (info) info.textContent = 'That file is too large (over 500 KB). Check it is the agreement text.'; e.target.value = ''; return; }
+    const text = (await f.text()).replace(/^\uFEFF/, '');
+    if (!text.trim()) { if (info) info.textContent = 'That file is empty.'; return; }
+    if (body) body.value = text;
+    const h = text.match(/^#\s+(.+)$/m); if (title && !title.value && h) title.value = h[1].trim().slice(0, 200);
+    if (info) info.textContent = 'Loaded ' + f.name + ' (' + text.length.toLocaleString('en-AU') + ' characters). Check it below, then publish.';
+  });
   app.addEventListener('change', e => { const t = e.target; if (t && t.id === 'su-f') { S.suF = t.value; const sb = document.getElementById('su'); if (sb) sb.innerHTML = signupsInner(); return; } if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
   app.addEventListener('input', e => { if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
