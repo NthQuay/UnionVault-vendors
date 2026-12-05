@@ -46,6 +46,9 @@
       requestAccess: async f => { const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey }, body: JSON.stringify(f) }); if (!r.ok) throw new Error('request failed'); return r.json(); },
       reviewRequest: async (id, approve, note) => { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request-review', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ id, approve, note }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'review failed'); return j; },
       upload: async (path, blob) => { const { error } = await sb.storage.from('vendor-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (error) throw error; return path; },
+      sendStatement: async (id, dry) => { const { data, error } = await sb.functions.invoke('send-statement', { body: { statement_id: id, dry_run: !!dry } }); if (error) throw error; return data; },
+      uploadStmtReceipt: async (path, file) => { const { error } = await sb.storage.from('statement-receipts').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) throw error; return path; },
+      receiptUrl: async path => { const { data, error } = await sb.storage.from('statement-receipts').createSignedUrl(path, 300); if (error) throw error; return data.signedUrl; },
       uploadReceipt: async (path, file) => { const { error } = await sb.storage.from('payout-receipts').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) throw error; return path; }
     };
   }
@@ -248,13 +251,64 @@
   async function vendorStatements() {
     const { sum } = await loadVendorData();
     const stRows = (await api.rpc('partner_statements')) || [];
+    let stm = []; try { stm = (await api.rpc('vendor_statements')) || []; } catch (_) { /* statements not installed yet */ }
     const agr = await api.rpc('my_agreement');
     const firstQ = stRows.length ? qName(parse(String(stRows[stRows.length - 1].period_start).slice(0, 10))) : '';
-    return `<div class="head"><div><h1>Statements</h1><div class="sub">Your quarterly referral commission</div></div></div>${agr && agr.status !== 'active' && agr.status !== 'ended' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}<div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
+    return `<div class="head"><div><h1>Statements</h1><div class="sub">Your quarterly referral commission</div></div></div>${agr && agr.status !== 'active' && agr.status !== 'ended' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}${vendorStatementCards(stm)}<div class="eyebrow" style="margin-top:14px">Referral commission</div><div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
   }
   async function vendorClicks() {
     const html = await clickListHtml();
     return `<div class="head"><div><h1>Click list</h1><div class="sub">Couples who clicked through to your listing, and your bookings</div></div></div>${html}`;
+  }
+  // ── quarterly statements (clauses 7.2 and 8): shown to the vendor, issued by the admin ──
+  const stLabel = s => s.kind === 'final' ? 'Final statement to ' + dayLong(s.period_end) : qName(parse(String(s.period_start).slice(0, 10))) + ' statement';
+  const dayLong = d => d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  const todayIso = () => iso(new Date());
+  const stState = s => s.status === 'paid' ? ['t-ok', 'Paid'] : s.status === 'settled' ? ['t-ok', 'Nothing payable'] : String(s.due_date).slice(0, 10) < todayIso() ? ['t-no', 'Overdue'] : ['t-wait', 'Due ' + fmtDay(s.due_date)];
+  const stOutcome = (s, who) => {
+    const n = money(Math.abs(s.net_cents));
+    const due = s.due_date ? dayLong(s.due_date) : '14 days after it is issued';
+    if (s.payer === 'none') return 'Nothing is payable for this period.';
+    if (who === 'vendor') return s.payer === 'uv' ? `Union Vault owes you ${n}, due ${due}.` : `You owe Union Vault ${n}, due ${due}.`;
+    return s.payer === 'uv' ? `Union Vault pays ${esc(s.partner_name || 'the partner')} ${n}, due ${due}.` : `${esc(s.partner_name || 'The partner')} pays Union Vault ${n}, due ${due}.`;
+  };
+  const stTotals = s => `<table class="mini"><tr><td>Referral Commission (Union Vault owes ${s.partner_name ? 'the partner' : 'you'})</td><td style="text-align:right">${money(s.referral_cents)}</td></tr>
+    <tr><td>Booking Commission (${s.partner_name ? 'the partner owes' : 'you owe'} Union Vault)</td><td style="text-align:right">${money(-s.booking_cents)}</td></tr>
+    ${Number(s.adjustment_cents) ? `<tr><td>Adjustment: bookings cancelled after an earlier statement</td><td style="text-align:right">${money(-s.adjustment_cents)}</td></tr>` : ''}
+    <tr><td><b>Net</b></td><td style="text-align:right"><b>${money(s.net_cents)}</b></td></tr></table>`;
+  const stLines = lines => { const L = lines || []; if (!L.length) return '<div class="sub">No activity in this period.</div>'; const row = l => l.type === 'referral' ? ['Referral Commission', (l.kind === 'reversal' ? 'Refund or reversal, ' : 'Subscription, ') + fmtDay(l.at), l.commission_cents]
+      : l.type === 'booking' ? ['Booking Commission', (SERVICES[l.service] || l.service) + ' · ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') + (l.late ? ' (late)' : ''), -l.commission_cents]
+      : ['Adjustment', (SERVICES[l.service] || l.service) + ' · ' + (l.reason || ''), -l.commission_cents];
+    return `<div class="tablewrap"><table><tr><th>Type</th><th>Detail</th><th style="text-align:right">Amount</th></tr>${L.map(l => { const [a, b, c] = row(l); return `<tr><td>${esc(a)}</td><td class="sub">${esc(b)}</td><td style="text-align:right">${money(c)}</td></tr>`; }).join('')}</table></div>`; };
+  const payForm = s => `<div class="bkform" style="margin-top:10px"><div class="sub" style="margin-bottom:6px">After you pay, record it here: the date, the bank reference and the bank receipt (PDF or screenshot).</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="sub">Date paid<br><input id="sp-d-${esc(s.id)}" type="date" max="${todayIso()}" style="width:160px"></label>
+      <label class="sub">Bank reference<br><input id="sp-r-${esc(s.id)}" maxlength="100" style="width:180px"></label>
+      <label class="sub">Bank receipt<br><input id="sp-f-${esc(s.id)}" type="file" accept="image/*,application/pdf" style="width:230px"></label>
+      <button class="btn primary" data-act="stmt-pay" data-id="${esc(s.id)}" data-partner="${esc(s.partner_id)}">Record payment</button></div></div>`;
+  const paidLine = s => `<div class="sub" style="margin-top:8px">Paid ${esc(dayLong(s.paid_date))} · reference ${esc(s.payment_reference || '—')} · recorded by ${s.payment_recorded_by === 'sc' ? 'the partner' : 'Union Vault'} · <a href="#" data-act="stmt-receipt" data-path="${esc(s.receipt_path || '')}">View bank receipt</a></div>`;
+  function vendorStatementCards(rows) {
+    if (!rows.length) return '';
+    return `<div class="eyebrow">Quarterly statements</div><div class="sub" style="margin:0 0 10px">Issued within 14 days after each Quarter. Amounts are in Australian dollars, ex GST.</div>${rows.map(s => { const [cls, txt] = stState(s); return `<div class="card">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
+      <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${esc(stOutcome(s, 'vendor'))}</b></div>
+      ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'sc' ? payForm(s) : s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Union Vault will record its payment here, with the bank receipt.</div>' : ''}
+      <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Every line in this statement</summary>${stLines(s.lines)}</details></div>`; }).join('')}`;
+  }
+  // Admin: statements ready to issue, and those already issued
+  async function adminStatements() {
+    const due = (await api.rpc('admin_statements_due')) || [], rows = (await api.rpc('admin_statements')) || [], P = S.stPrev;
+    const prev = !P ? '' : P.error ? `<div class="note">${esc(({ exists: 'That statement has already been issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', agreement_not_ended: 'The agreement has not ended yet.' })[P.error] || 'Could not prepare that statement.')}</div>`
+      : `<div class="card" style="border-color:var(--gold)"><div class="eyebrow">Preview (nothing is saved or sent yet)</div><b>${esc(P.partner_name)} · ${esc(stLabel(P))}</b><div style="margin:8px 0">${stTotals({ ...P, partner_name: P.partner_name })}</div><div><b>${stOutcome(P, 'admin')}</b></div>
+        <details style="margin-top:10px" open><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(P.lines)}</details>
+        <div style="margin-top:12px"><button class="btn primary" data-act="stmt-issue" data-partner="${esc(P.partner_id)}" data-q="${esc(String(P.period_start).slice(0, 10))}" data-final="${P.kind === 'final' ? '1' : ''}">Issue this statement</button> <button class="btn" data-act="stmt-prev-close">Close</button></div>
+        <div class="sub" style="margin-top:6px">Once issued the figures are frozen. You can then preview the email and send it.</div></div>`;
+    return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${prev}
+      <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
+      <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
+        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>
+        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' ? payForm(s) : ''}
+        <div style="margin-top:10px">${!s.email_sent_at ? `<button class="btn" data-act="stmt-email" data-id="${esc(s.id)}">Preview and send email</button>` : ''}</div>
+        <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
   }
   // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
   // Available at all times, every quarter, with a CSV download. The email domain is hidden on the server.
@@ -525,7 +579,7 @@
       <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
     return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md" id="agr-body">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, needsDet ? D : a.partner_details))}</div>${dlButtons('agr-dl')}${banner}${noticeBox}${form}`;
   }
-  const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given',
+  const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given', 'statement.issued': 'Statement issued', 'statement.paid': 'Statement payment recorded',
     'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
     'export.click_list_csv': 'Click List downloaded', 'export.statement_csv': 'Statement downloaded', 'export.admin_referral_export': 'Admin referral export viewed' };
   const auditDetail = d => { d = d || {}; const bits = [];
@@ -736,8 +790,8 @@
     try {
       let tabs, body;
       if (S.role === 'admin') { const nReq = ((await api.rpc('admin_vendor_requests')) || []).filter(r => r.status === 'pending').length;
-        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
-        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
+        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'statements', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
+        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
         const flags = await api.rpc('partner_summary') || {};
         tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); let clOk = false; try { clOk = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
@@ -788,6 +842,36 @@
     if (act === 'signout') { e.preventDefault(); api.signOut(); }
     if (act === 'tab') { e.preventDefault(); S.tab = el.dataset.tab; render(); }
     if (act === 'range') { S.range = el.dataset.range; render(); }
+    if (act === 'stmt-preview') { try { S.stPrev = await api.rpc('admin_statement_preview', { p_partner: el.dataset.partner, p_q: el.dataset.q, p_final: !!el.dataset.final }); } catch (err) { S.stPrev = { error: 'failed' }; } render(); return; }
+    if (act === 'stmt-prev-close') { S.stPrev = null; render(); return; }
+    if (act === 'stmt-issue') {
+      const P = S.stPrev; if (!P || P.error) return;
+      if (!(await confirmBox('Issue this statement?', 'The figures for ' + esc(P.partner_name) + ' (' + esc(stLabel(P)) + ') are frozen once issued. ' + esc(stOutcome(P, 'admin').replace(/<[^>]+>/g, '')) + ' Nothing is emailed until you choose to.', 'Issue'))) return;
+      try { const r = await api.rpc('admin_issue_statement', { p_partner: el.dataset.partner, p_q: el.dataset.q, p_final: !!el.dataset.final });
+        S.msg = r && r.ok ? { kind: 'ok', text: 'Statement issued. Next, preview and send the email.' } : { kind: 'err', text: ({ exists: 'That statement was already issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', admin_only: 'Admin only.' })[r && r.error] || 'Could not issue the statement.' };
+        S.stPrev = null; } catch (err) { S.msg = { kind: 'err', text: 'Could not issue the statement: ' + (err.message || err) }; } render(); return;
+    }
+    if (act === 'stmt-email') {
+      let m; try { m = await api.sendStatement(el.dataset.id, true); } catch (err) { await alertBox('Could not prepare the email', err.message || String(err)); return; }
+      if (!m || m.ok === false) { await alertBox('Could not prepare the email', (m && m.error) || 'Unknown problem'); return; }
+      if (!(await confirmBox('Send this email?', `<div class="sub">To: <b>${esc(m.to || '(no address)')}</b> (the admins are copied)<br>From: Union Vault &lt;statements@unionvault.app&gt;<br>Subject: <b>${esc(m.subject)}</b></div><pre style="white-space:pre-wrap;font:inherit;font-size:13px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;margin:10px 0 0;max-height:46vh;overflow:auto">${esc(m.text)}</pre>`, 'Send email'))) return;
+      try { const r = await api.sendStatement(el.dataset.id, false); S.msg = r && r.ok ? { kind: 'ok', text: 'Email sent.' } : { kind: 'err', text: 'The email could not be sent: ' + ((r && r.error) || 'unknown problem') }; } catch (err) { S.msg = { kind: 'err', text: 'The email could not be sent: ' + (err.message || err) }; }
+      render(); return;
+    }
+    if (act === 'stmt-pay') {
+      const id = el.dataset.id, v = k => ((document.getElementById('sp-' + k + '-' + id) || {}).value || '').trim(), f = (document.getElementById('sp-f-' + id) || {}).files, file = f && f[0];
+      const say = { bad_date: 'That payment date does not look right. It cannot be in the future.', reference_required: 'Enter the bank reference.', receipt_required: 'Attach the bank receipt.', not_allowed: 'You cannot record this payment.', not_payable: 'This statement has already been paid.' };
+      if (!v('d')) { await alertBox('Date needed', 'Enter the date the payment was made.'); return; }
+      if (v('r').length < 3) { await alertBox('Reference needed', say.reference_required); return; }
+      if (!file) { await alertBox('Receipt needed', say.receipt_required); return; }
+      if (file.size > 10 * 1024 * 1024) { await alertBox('File too big', 'That receipt is over 10 MB.'); return; }
+      if (!(await confirmBox('Record this payment?', 'Paid on ' + esc(dayLong(v('d'))) + ', reference ' + esc(v('r')) + '. This cannot be undone.', 'Confirm'))) return;
+      try { const path = api.demo ? el.dataset.partner + '/' + id + '/demo' : await api.uploadStmtReceipt(`${el.dataset.partner}/${id}/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`, file);
+        const r = await api.rpc('record_statement_payment', { p_statement: id, p_paid: v('d'), p_reference: v('r'), p_receipt_path: path });
+        S.msg = r && r.ok ? { kind: 'ok', text: 'Payment recorded.' } : { kind: 'err', text: say[r && r.error] || 'Could not record the payment.' };
+      } catch (err) { S.msg = { kind: 'err', text: 'Could not record the payment: ' + (err.message || err) }; } render(); return;
+    }
+    if (act === 'stmt-receipt') { e.preventDefault(); try { const u = api.demo ? '#' : await api.receiptUrl(el.dataset.path); if (u !== '#') window.open(u, '_blank', 'noopener'); else await alertBox('Demo', 'No receipt in sample data.'); } catch (err) { await alertBox('Could not open the receipt', err.message || String(err)); } return; }
     if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, 'pdf'); return; }
     if (act === 'agr-dl-admin') { e.preventDefault(); if (S._admAgr && S._admAgr.terms) { const k = await choiceBox('Download a copy', 'Choose a format.', [{ key: 'pdf', label: 'PDF', primary: true }, { key: 'md', label: 'Markdown (.md) file' }]); if (k) await downloadAgreement(S._admAgr, S._admAgr.partner_name, k); } return; }
     if (act === 'agr-view') { S.agrView = S.agrView === el.dataset.partner ? null : el.dataset.partner; render(); return; }
