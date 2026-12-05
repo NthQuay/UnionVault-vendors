@@ -284,7 +284,7 @@
       <label class="sub">Price paid, ex GST, not including add-ons ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
       <label class="sub">Deposit due date<br><input id="bk-dep" type="date" value="${bk && bk.deposit_due_date ? String(bk.deposit_due_date).slice(0, 10) : ''}" style="width:170px"></label>
       <div><div class="sub">Booking Commission (5%)</div><b id="bk-comm">${fee ? money(Math.round(Number(fee) * 5)) : '—'}</b></div>
-      <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px">Not booked after all</a>` : ''}</div></div>
+      <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px">Booking cancelled</a>` : ''}</div></div>
       <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></div>`;
   }
   // One row per couple: every click by the same account is listed under it, newest first.
@@ -308,7 +308,7 @@
     const groups = clGroups(), n = groups.reduce((t, g) => t + g.clicks.length, 0);
     const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date entered';
     const chip = (act, key, cur, label, attr) => `<button class="fchip${cur === key ? ' on' : ''}" data-act="${act}" data-${attr}="${key}">${label}</button>`;
-    return `${nDue ? `<div class="note" style="border-color:var(--gold)"><b>${nDue} deposit${nDue === 1 ? '' : 's'} to confirm</b><br>Once the couple has paid, open them below and tap <b>Deposit paid</b>. If they are not going ahead, open <b>Edit</b> and choose <b>Not booked after all</b>.</div>` : ''}<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
+    return `${nDue ? `<div class="note" style="border-color:var(--gold)"><b>${nDue} deposit${nDue === 1 ? '' : 's'} to confirm</b></div>` : ''}<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
       <div class="fsel"><label>Show<select id="cl-f"><option value="all"${f === 'all' ? ' selected' : ''}>All couples (${base.length})</option><option value="follow"${f === 'follow' ? ' selected' : ''}>To follow up (${base.length - nBooked})</option><option value="booked"${f === 'booked' ? ' selected' : ''}>Booked (${nBooked})</option><option value="confirm"${f === 'confirm' ? ' selected' : ''}>Deposit to confirm (${nConf})</option></select></label>
         <label>Period<select id="cl-q">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<option value="${k}"${q === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
       <div class="sub" style="margin:2px 0 10px">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Tap a couple for their clicks and to record a booking. Always available, for every quarter.</div>
@@ -799,7 +799,7 @@
       if (r && r.error) { alert(({ bad_paid_date: 'That date does not look right. It cannot be in the future or before the couple clicked.', after_end_date: 'This agreement has ended. Only deposits paid on or before the end date can be confirmed.' })[r.error] || 'Could not save that (' + r.error + ').'); return; }
       S.depOpen = null; render();
     }
-    if (act === 'bk-withdraw') { e.preventDefault(); if (!confirm('Mark this couple as not booked? The history stays on record.')) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
+    if (act === 'bk-withdraw') { e.preventDefault(); if (!confirm('Mark this booking as cancelled? The history stays on record.')) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
     if (act === 'bk-hist') {
       e.preventDefault(); S.bkHist = S.bkHist === el.dataset.ref ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner();
       const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
