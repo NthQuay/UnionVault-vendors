@@ -206,3 +206,4 @@ table a[data-act]{color:var(--gold-deep);font-weight:600;text-decoration:none}ta
 .fsel{display:flex;gap:10px;margin:6px 0 8px}
 .fsel label{flex:1;display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:3px}
 .fsel select{font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 10px;width:100%}
+.tag.t-warn{background:var(--gold);border-color:var(--gold);color:#fff}

@@ -299,29 +299,32 @@
     g.forEach(x => x.clicks.sort((a, b) => new Date(b.clicked_at) - new Date(a.clicked_at)));
     return g.sort((a, b) => new Date(b.clicks[0].clicked_at) - new Date(a.clicks[0].clicked_at));
   };
-  const clGroups = () => { const f = S.clF || 'all'; return clGroupsRaw().filter(g => f === 'all' || (f === 'booked') === !!clStatus(g)); };
+  const clGroups = () => { const f = S.clF || 'all'; return clGroupsRaw().filter(g => f === 'all' || (f === 'confirm' ? !!clStatus(g) && depState(clStatus(g)) !== 'paid' : (f === 'booked') === !!clStatus(g))); };
+  const depState = bk => !bk ? null : bk.deposit_paid_date ? 'paid' : (bk.deposit_due_date && String(bk.deposit_due_date).slice(0, 10) <= iso(new Date())) ? 'confirm' : 'pending';
   const clStatus = g => { const ref = g.clicks[0].couple_ref, bk = ref && (S._bk || {})[ref]; return bk && bk.status === 'active' ? bk : null; };
   function clickListInner() {
     const q = S.clQ || 'all', f = S.clF || 'all';
-    const base = clGroupsRaw(), nBooked = base.filter(clStatus).length;
+    const base = clGroupsRaw(), nBooked = base.filter(clStatus).length, nConf = base.filter(g => { const b = clStatus(g); return b && depState(b) !== 'paid'; }).length, nDue = base.filter(g => depState(clStatus(g)) === 'confirm').length;
     const groups = clGroups(), n = groups.reduce((t, g) => t + g.clicks.length, 0);
     const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date entered';
     const chip = (act, key, cur, label, attr) => `<button class="fchip${cur === key ? ' on' : ''}" data-act="${act}" data-${attr}="${key}">${label}</button>`;
-    return `<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
-      <div class="fsel"><label>Show<select id="cl-f"><option value="all"${f === 'all' ? ' selected' : ''}>All couples (${base.length})</option><option value="follow"${f === 'follow' ? ' selected' : ''}>To follow up (${base.length - nBooked})</option><option value="booked"${f === 'booked' ? ' selected' : ''}>Booked (${nBooked})</option></select></label>
+    return `${nDue ? `<div class="note" style="border-color:var(--gold)"><b>${nDue} deposit${nDue === 1 ? ' is' : 's are'} due.</b> Open the couple and confirm the date the deposit was paid, or mark them as not booked if it won't be paid.</div>` : ''}<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
+      <div class="fsel"><label>Show<select id="cl-f"><option value="all"${f === 'all' ? ' selected' : ''}>All couples (${base.length})</option><option value="follow"${f === 'follow' ? ' selected' : ''}>To follow up (${base.length - nBooked})</option><option value="booked"${f === 'booked' ? ' selected' : ''}>Booked (${nBooked})</option><option value="confirm"${f === 'confirm' ? ' selected' : ''}>Deposit to confirm (${nConf})</option></select></label>
         <label>Period<select id="cl-q">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<option value="${k}"${q === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
       <div class="sub" style="margin:2px 0 10px">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Tap a couple for their clicks and to record a booking. Always available, for every quarter.</div>
       <div class="rowsb">${groups.map(g => {
         const ref = g.clicks[0].couple_ref, bk = clStatus(g), was = ref && (S._bk || {})[ref], open = S.clOpen === ref, form = S.bkOpen === ref;
         const name = g.first_names ? esc(g.first_names) : 'No name entered';
-        const sub = bk ? `${wd(g.wedding_date)} · Commission ${money(bk.commission_cents)}` : `${wd(g.wedding_date)} · clicked ${fmtDay(g.clicks[0].clicked_at)}`;
+        const ds = depState(bk), sub = bk ? `${wd(g.wedding_date)} · Commission ${money(bk.commission_cents)}` : `${wd(g.wedding_date)} · clicked ${fmtDay(g.clicks[0].clicked_at)}`;
         const body = !open ? '' : `<div class="bd"><div class="sub">Partial email</div><div class="mono">${esc(g.email_start || 'not available')}</div>
           <div class="sub" style="margin-top:8px">Clicks, newest first</div><div class="clk">${g.clicks.map(clickLine).join('<br>')}</div>
-          ${bk ? `<div class="bk-ok"><b>✓ Booked</b><div>${esc(SERVICES[bk.service])} · ${money(bk.vendor_fee_cents)} ex GST<br>Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}<br>Booking Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</div>
-            <div style="margin-top:6px"><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a></div></div>`
+          ${bk ? `<div class="bk-ok"><b>${ds === 'paid' ? '✓ Booked · deposit paid' : 'Booked · deposit not yet paid'}</b><div>${esc(SERVICES[bk.service])} · ${money(bk.vendor_fee_cents)} ex GST<br>Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}${ds === 'paid' ? '<br>Deposit paid ' + esc(fmtDay(bk.deposit_paid_date)) + ' · counts in ' + esc(qName(parse(String(bk.settles_quarter).slice(0, 10)))) + (bk.late ? ' (confirmed late)' : '') : ''}<br>Booking Commission ${money(bk.commission_cents)}</div>
+            ${ds !== 'paid' ? `<div style="margin-top:8px"><button class="btn primary" style="width:100%" data-act="dep-open" data-ref="${ref}">Deposit paid</button><div class="sub" style="margin-top:4px">The Booking Commission counts in the Quarter the deposit is paid.</div></div>` : ''}
+            ${S.depOpen === ref ? `<div class="bkform"><label class="sub">Date the deposit was paid<br><input id="dep-date" type="date" max="${iso(new Date())}" value="${bk.deposit_paid_date ? String(bk.deposit_paid_date).slice(0, 10) : iso(new Date())}"></label> <button class="btn primary" data-act="dep-save" data-ref="${ref}">Save</button> <button class="btn" data-act="dep-cancel">Cancel</button></div>` : ''}
+            <div style="margin-top:6px"><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a>${ds === 'paid' ? ` · <a href="#" data-act="dep-open" data-ref="${ref}">Change paid date</a> · <a href="#" data-act="dep-clear" data-ref="${ref}">Not paid after all</a>` : ''} · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a></div></div>`
             : ref ? `<div style="margin-top:12px"><button class="btn primary" style="width:100%" data-act="bk-open" data-ref="${ref}">Mark as booked</button>${was ? '<div class="sub" style="margin-top:6px">Withdrawn earlier</div>' : ''}</div>` : ''}
           ${form ? bookingForm(ref, was, !!bk) : ''}${S.bkHist === ref ? '<div id="bkhist" class="sub">Loading…</div>' : ''}</div>`;
-        return `<div class="rowb${open ? ' open' : ''}"><div class="hd" data-act="cl-open" data-ref="${ref}" role="button" tabindex="0"><div class="g"><div class="nm">${name}</div><div class="s">${sub}</div></div><span class="tag ${bk ? 't-ok' : 't-no'}">${bk ? '✓ Booked' : 'Not booked'}</span><span class="caret">${open ? '▾' : '▸'}</span></div>${body}</div>`;
+        return `<div class="rowb${open ? ' open' : ''}"><div class="hd" data-act="cl-open" data-ref="${ref}" role="button" tabindex="0"><div class="g"><div class="nm">${name}</div><div class="s">${sub}</div></div><span class="tag ${ds === 'paid' ? 't-ok' : ds === 'confirm' ? 't-warn' : ds ? 't-wait' : 't-no'}">${ds === 'paid' ? '✓ Deposit paid' : ds === 'confirm' ? 'Confirm deposit' : ds ? 'Deposit due ' + esc(fmtDay(bk.deposit_due_date)) : 'Not booked'}</span><span class="caret">${open ? '▾' : '▸'}</span></div>${body}</div>`;
       }).join('') || '<div class="rw sub">No couples here yet.</div>'}</div>
       <div style="margin-top:12px"><button class="btn primary" data-act="cl-csv" ${groups.length ? '' : 'disabled'}>Download CSV</button></div>
       <div class="sub" style="margin-top:8px">Couples are told before they click that you will see their first names, wedding date and the part of their email before the @. Use this only to match enquiries and calculate commission, as set out in your agreement.</div>`;
@@ -786,12 +789,22 @@
       if (r && r.error) { alert(({ after_end_date: 'This agreement has ended, so only bookings with a deposit due on or before the end date can be reported.', bad_deposit_date: 'That deposit date does not look right.' })[r.error] || 'Could not save that booking (' + r.error + ').'); return; }
       S.bkOpen = null; render();
     }
+    if (act === 'dep-open') { e.preventDefault(); S.depOpen = el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'dep-cancel') { S.depOpen = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'dep-save' || act === 'dep-clear') {
+      e.preventDefault(); const d = act === 'dep-clear' ? null : ((document.getElementById('dep-date') || {}).value || '');
+      if (act === 'dep-save' && !d) { alert('Enter the date the deposit was paid.'); return; }
+      if (act === 'dep-clear' && !confirm('Mark this deposit as not paid? The change stays in the history.')) return;
+      const r = await api.rpc('vendor_confirm_deposit', { p_couple_ref: el.dataset.ref, p_paid: d });
+      if (r && r.error) { alert(({ bad_paid_date: 'That date does not look right. It cannot be in the future or before the couple clicked.', after_end_date: 'This agreement has ended. Only deposits paid on or before the end date can be confirmed.' })[r.error] || 'Could not save that (' + r.error + ').'); return; }
+      S.depOpen = null; render();
+    }
     if (act === 'bk-withdraw') { e.preventDefault(); if (!confirm('Mark this couple as not booked? The history stays on record.')) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
     if (act === 'bk-hist') {
       e.preventDefault(); S.bkHist = S.bkHist === el.dataset.ref ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner();
       const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
-        const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated' };
-        h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Deposit due</th><th>Booking Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${x.deposit_due_date ? esc(fmtDay(x.deposit_due_date)) : '—'}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
+        const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated', deposit_paid: 'Deposit paid', deposit_cleared: 'Deposit marked not paid' };
+        h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Deposit due</th><th>Deposit paid</th><th>Booking Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${x.deposit_due_date ? esc(fmtDay(x.deposit_due_date)) : '—'}</td><td>${x.deposit_paid_date ? esc(fmtDay(x.deposit_paid_date)) : '—'}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
     }
     if (act === 'cl-csv') {
       const groups = clGroups(), rows = groups, cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
