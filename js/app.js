@@ -412,7 +412,7 @@
     if (d.version) bits.push('version ' + d.version); if (d.total_cents != null) bits.push(money(d.total_cents)); if (d.rows != null) bits.push(d.rows + ' rows'); if (d.vendor) bits.push(d.vendor); if (d.has_receipt) bits.push('receipt attached'); if (d.code) bits.push(d.code);
     return bits.join(' · '); };
   async function adminAudit() {
-    const rows = (await api.rpc('admin_audit_log', { p_limit: 300 })) || [];
+    const rows = ((await api.rpc('admin_audit_log', { p_limit: 300 })) || []).slice().sort((a, b) => new Date(b.at) - new Date(a.at));
     return `<div class="head"><div><h1>Audit</h1><div class="sub">Agreement confirmations, rate changes, payouts and exports. Permanent: entries cannot be edited or deleted.</div></div></div>
       <div class="tablewrap"><table><tr><th>When</th><th>What</th><th>Partner</th><th>Details</th></tr>${rows.map(r => `<tr><td>${esc(fmtWhen(r.at))}</td><td>${esc(AUDIT_LABEL[r.action] || r.action)}</td><td>${esc(r.partner_name || '—')}</td><td class="sub">${esc(auditDetail(r.detail))}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">Nothing recorded yet.</td></tr>'}</table></div>`;
   }
