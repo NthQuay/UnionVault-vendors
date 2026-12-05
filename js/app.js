@@ -308,7 +308,8 @@
     const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date entered';
     const chip = (act, key, cur, label, attr) => `<button class="fchip${cur === key ? ' on' : ''}" data-act="${act}" data-${attr}="${key}">${label}</button>`;
     return `<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
-      <div class="fchips">${chip('cl-f', 'all', f, 'All ' + base.length, 'f')}${chip('cl-f', 'follow', f, 'To follow up ' + (base.length - nBooked), 'f')}${chip('cl-f', 'booked', f, 'Booked ' + nBooked, 'f')}<span class="chipsep"></span>${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => chip('cl-q', k, q, l, 'q')).join('')}</div>
+      <div class="fsel"><label>Show<select id="cl-f"><option value="all"${f === 'all' ? ' selected' : ''}>All couples (${base.length})</option><option value="follow"${f === 'follow' ? ' selected' : ''}>To follow up (${base.length - nBooked})</option><option value="booked"${f === 'booked' ? ' selected' : ''}>Booked (${nBooked})</option></select></label>
+        <label>Period<select id="cl-q">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<option value="${k}"${q === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
       <div class="sub" style="margin:2px 0 10px">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Tap a couple for their clicks and to record a booking. Always available, for every quarter.</div>
       <div class="rowsb">${groups.map(g => {
         const ref = g.clicks[0].couple_ref, bk = clStatus(g), was = ref && (S._bk || {})[ref], open = S.clOpen === ref, form = S.bkOpen === ref;
@@ -852,7 +853,7 @@
     if (act === 'pk-pop') { const was = d.packages[i].popular; d.packages.forEach(p => { p.popular = false; }); d.packages[i].popular = !was; rerenderListing(); }
   });
   const agreeReady = () => { const b = document.getElementById('agree-btn'), c = document.getElementById('agree-chk'), n = document.getElementById('agree-name'); if (b && c && n) b.disabled = !(c.checked && /\S+\s+\S+/.test(n.value.trim())); };
-  app.addEventListener('change', e => { if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
+  app.addEventListener('change', e => { const t = e.target; if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
   app.addEventListener('input', e => { if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
     const t = e.target, d = S.draft; if (!d || !t.dataset) return;
