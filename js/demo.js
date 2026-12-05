@@ -16,6 +16,8 @@ window.PORTAL_DEMO = function (kind) {
       { name: 'Ceremony + MC', included: 'Everything in Classic · MC for your reception · Run sheet & timings', price_type: 'fixed', price_min: 1800, unit: 'package', note: '', visible: true, popular: true },
       { name: 'Extra MC time', included: 'Add-on for longer receptions', price_type: 'fixed', price_min: 120, unit: 'hour', note: '', visible: true, popular: false },
       { name: 'Elopement', included: '', price_type: 'request', unit: 'package', note: '', visible: false, popular: false }] };
+  const BK = [{ couple_ref: 'priya.d@****', service: 'celebrancy_package', vendor_fee_cents: 125000, commission_cents: 6250, status: 'active', late: false, settles_quarter: '2026-10-01', reported_at: '2026-11-20T03:00:00Z', updated_at: '2026-11-22T03:00:00Z', edits: 1 }];
+  const BKH = [{ ref: 'priya.d@****', at: '2026-11-20T03:00:00Z', action: 'reported', service: 'celebrancy_package', vendor_fee_cents: 120000, commission_cents: 6000, status: 'active' }, { ref: 'priya.d@****', at: '2026-11-22T03:00:00Z', action: 'edited', service: 'celebrancy_package', vendor_fee_cents: 125000, commission_cents: 6250, status: 'active' }];
   const R = {
     is_admin: kind === 'admin',
     my_vendor_id: kind === 'affiliate' ? null : 'storyline',
@@ -27,6 +29,13 @@ window.PORTAL_DEMO = function (kind) {
       { anon_id: '12dd9a47', signed_up_at: '2026-07-19', subscription_status: 'canceled', plan_months: 1, plan_amount_cents: 1299, cancel_state: 'ended' }],
     vendor_clicks_all: days, vendor_recent_clicks: recent,
     vendor_click_list_access: kind === 'vendor',
+    vendor_bookings: () => BK.slice(),
+    vendor_booking_history_for: ({ p_couple_ref }) => BKH.filter(h => h.ref === p_couple_ref).reverse(),
+    vendor_set_booking: ({ p_couple_ref, p_service, p_fee_cents }) => { const c = Math.round(p_fee_cents * 0.05), now = new Date().toISOString(); let b = BK.find(x => x.couple_ref === p_couple_ref);
+      const act = !b ? 'reported' : b.status === 'withdrawn' ? 'reinstated' : 'edited';
+      if (!b) { b = { couple_ref: p_couple_ref, reported_at: now, edits: 0, late: false, settles_quarter: '2026-10-01' }; BK.push(b); } else if (act === 'edited') b.edits += 1;
+      Object.assign(b, { service: p_service, vendor_fee_cents: p_fee_cents, commission_cents: c, status: 'active', updated_at: now }); BKH.push({ ref: p_couple_ref, at: now, action: act, service: p_service, vendor_fee_cents: p_fee_cents, commission_cents: c, status: 'active' }); return { ok: true, commission_cents: c }; },
+    vendor_withdraw_booking: ({ p_couple_ref }) => { const b = BK.find(x => x.couple_ref === p_couple_ref); if (b) { b.status = 'withdrawn'; BKH.push({ ref: p_couple_ref, at: new Date().toISOString(), action: 'withdrawn', service: b.service, vendor_fee_cents: b.vendor_fee_cents, commission_cents: b.commission_cents, status: 'withdrawn' }); } return { ok: true }; },
     my_agreement: { status: 'not_accepted', started_at: null, partner_confirmed_at: null, union_vault_confirmed_at: null,
       terms: { id: 't1', version: '2026-12', title: 'Partnership Agreement: Union Vault and Storyline Ceremonies (sample)', effective_from: '2026-12-04', body_md: 'This is sample text for design review.\n\n1. Commission is paid quarterly in arrears.\n2. The Click List is available at all times.\n3. ...' } },
     admin_agreements: [{ partner_id: 'p1', name: 'Storyline Ceremonies', terms_id: 't1', version: '2026-12', status: 'partner_confirmed', started_at: null, partner_confirmed_at: '2026-12-06T02:10:00Z', union_vault_confirmed_at: null },

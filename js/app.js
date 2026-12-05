@@ -253,7 +253,19 @@
     let ok = false; try { ok = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
     if (!ok) { S._cl = null; return ''; }
     S._cl = (await api.rpc('vendor_click_list')) || [];
+    S._bk = {}; try { ((await api.rpc('vendor_bookings')) || []).forEach(b => { S._bk[b.couple_ref] = b; }); } catch (_) { /* booking reports not installed yet */ }
     return `<div class="eyebrow">Click list</div><div id="cl">${clickListInner()}</div>`;
+  }
+  const SERVICES = { celebrancy_package: 'Celebrancy package', standalone_mc: 'Stand-alone MC' };
+  const bkCommission = fee => Math.round(fee * 5) / 100;   // fee in cents -> 5% in cents (display only; the database calculates the real figure)
+  function bookingForm(ref, bk, on) {
+    const fee = bk && bk.status === 'active' ? (bk.vendor_fee_cents / 100).toFixed(2) : '', svc = bk ? bk.service : 'celebrancy_package';
+    return `<tr><td colspan="5" style="background:var(--surface)"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+      <label class="sub">Service<br><select id="bk-svc">${Object.entries(SERVICES).map(([k, l]) => `<option value="${k}" ${k === svc ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="sub">Price paid, ex GST, not including add-ons ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
+      <div><div class="sub">Union Vault commission (5%)</div><b id="bk-comm">${fee ? money(Math.round(Number(fee) * 5)) : '—'}</b></div>
+      <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px">Not booked after all</a>` : ''}</div></div>
+      <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></td></tr>`;
   }
   // One row per couple: every click by the same account is listed under it, newest first.
   const clGroups = () => {
@@ -272,7 +284,12 @@
     const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '<span class="sub">not entered</span>';
     return `<div class="seg" style="margin-top:0">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<button class="${q === k ? 'on' : ''}" data-act="cl-q" data-q="${k}">${l}</button>`).join('')}</div>
       <div class="sub" style="margin:10px 0">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Several clicks by the same couple are listed together. Use it to confirm which enquiries came through Union Vault. Always available, for every quarter.</div>
-      <div class="tablewrap"><table><tr><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Clicks (newest first)</th></tr>${groups.map(g => `<tr><td>${g.first_names ? esc(g.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(g.wedding_date)}</td><td>${esc(g.email_start || '')}</td><td>${g.clicks.map(c => `${fmtWhen(c.clicked_at)} <span class="sub">· ${esc(LINKS[c.link] || c.link)}</span>`).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">No clicks in this period.</td></tr>'}</table></div>
+      <div class="tablewrap"><table><tr><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Clicks (newest first)</th><th>Booked</th></tr>${groups.map(g => {
+        const ref = g.clicks[0].couple_ref, bk = ref && (S._bk || {})[ref], on = bk && bk.status === 'active', open = S.bkOpen === ref;
+        const cell = !ref ? '' : on ? `<b>${esc(SERVICES[bk.service])}</b><br>${money(bk.vendor_fee_cents)} ex GST<br><span class="sub">Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</span><br><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a>`
+          : `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;margin:0"><input type="checkbox" data-act="bk-open" data-ref="${ref}" ${open ? 'checked' : ''}> Booked</label>${bk ? '<div class="sub">Withdrawn earlier</div>' : ''}`;
+        return `<tr><td>${g.first_names ? esc(g.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(g.wedding_date)}</td><td>${esc(g.email_start || '')}</td><td>${g.clicks.map(c => `${fmtWhen(c.clicked_at)} <span class="sub">· ${esc(LINKS[c.link] || c.link)}</span>`).join('<br>')}</td><td>${cell}</td></tr>${open ? bookingForm(ref, bk, on) : ''}${S.bkHist === ref ? `<tr><td colspan="5" id="bkhist" class="sub">Loading…</td></tr>` : ''}`;
+      }).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
       <div style="margin-top:12px"><button class="btn primary" data-act="cl-csv" ${groups.length ? '' : 'disabled'}>Download CSV</button></div>
       <div class="sub" style="margin-top:8px">Couples are told before they click that you will see their first names, wedding date and the part of their email before the @. Use this only to match enquiries and calculate commission, as set out in your agreement.</div>`;
   }
@@ -682,6 +699,22 @@
     if (act === 'ledger-partner') { S.ledgerPartner = el.dataset.id; render(); }
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'bk-open') { if (el.tagName !== 'INPUT') e.preventDefault(); S.bkOpen = S.bkOpen === el.dataset.ref && el.tagName === 'INPUT' ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'bk-cancel') { S.bkOpen = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'bk-save') {
+      const fee = Math.round(Number((document.getElementById('bk-fee') || {}).value) * 100), svc = (document.getElementById('bk-svc') || {}).value;
+      if (!(fee >= 100)) { alert('Enter the price the couple paid (ex GST, not including add-ons).'); return; }
+      const r = await api.rpc('vendor_set_booking', { p_couple_ref: el.dataset.ref, p_service: svc, p_fee_cents: fee });
+      if (r && r.error) { alert('Could not save that booking (' + r.error + ').'); return; }
+      S.bkOpen = null; render();
+    }
+    if (act === 'bk-withdraw') { e.preventDefault(); if (!confirm('Mark this couple as not booked? The history stays on record.')) return; await api.rpc('vendor_withdraw_booking', { p_couple_ref: el.dataset.ref }); S.bkOpen = null; render(); }
+    if (act === 'bk-hist') {
+      e.preventDefault(); S.bkHist = S.bkHist === el.dataset.ref ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner();
+      const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
+        const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated' };
+        h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
+    }
     if (act === 'cl-csv') {
       const groups = clGroups(), rows = groups, cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
       const lines = [['First names', 'Wedding date', 'Partial email', 'Number of clicks', 'First click (ISO)', 'Latest click (ISO)', 'All clicks (newest first)'].map(cell).join(',')].concat(groups.map(g => { const c = g.clicks; return [g.first_names, g.wedding_date, g.email_start, c.length, c[c.length - 1].clicked_at, c[0].clicked_at, c.map(x => x.clicked_at + ' ' + (LINKS[x.link] || x.link)).join('; ')].map(cell).join(','); }));
@@ -742,7 +775,8 @@
     if (act === 'pk-pop') { const was = d.packages[i].popular; d.packages.forEach(p => { p.popular = false; }); d.packages[i].popular = !was; rerenderListing(); }
   });
   app.addEventListener('change', e => { if (e.target && e.target.id === 'agree-chk') { const b = document.getElementById('agree-btn'); if (b) b.disabled = !e.target.checked; } });
-  app.addEventListener('input', e => {   // keep the draft in step and refresh the live preview
+  app.addEventListener('input', e => { if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
+    // keep the draft in step and refresh the live preview
     const t = e.target, d = S.draft; if (!d || !t.dataset) return;
     if (t.dataset.k) d[t.dataset.k] = t.value;
     else if (t.dataset.pkf) d.packages[Number(t.dataset.i)][t.dataset.pkf] = t.value;
