@@ -220,26 +220,41 @@
       ${hasL ? activityHtml : ''}</div>`;
   }
 
-  async function vendorReferrals() {
+  async function vendorSignups() {
     const { sum, refs } = await loadVendorData();
     const link = `${C.appUrl}/?ref=${encodeURIComponent(sum.code)}`;
     const stRows = (await api.rpc('partner_statements')) || [];
-    const agr = await api.rpc('my_agreement');
     const qLab = r => qName(parse(String(r.period_start).slice(0, 10)));
     const unpaidQs = stRows.filter(r => !r.paid && Number(r.earned_cents) > 0).map(qLab).reverse();   // oldest first
     const owedWhen = unpaidQs.length ? (unpaidQs.length === 1 ? unpaidQs[0] : unpaidQs[0] + ' – ' + unpaidQs[unpaidQs.length - 1]) : '';
-    const firstQ = stRows.length ? qLab(stRows[stRows.length - 1]) : '';
     const nowQ = qStart(new Date()), nowQRow = stRows.find(r => String(r.period_start).slice(0, 10) === iso(nowQ));
     const nowQEnd = new Date(nowQ.getFullYear(), nowQ.getMonth() + 3, 0);
-    const status = { active: 'Paying', trialing: 'Free trial', none: 'Signed up', past_due: 'Payment issue', canceled: 'Cancelled' };
-    return `<div class="head"><div><h1>Referrals</h1><div class="sub">Couples you send to Union Vault with your link</div></div>
+    S._refs = (refs || []).map(r => ({ ...r, _st: r.cancel_state === 'ended' ? 'cancelled' : r.cancel_state === 'requested' ? 'cancelling' : r.subscription_status === 'active' ? 'paying' : r.subscription_status === 'trialing' ? 'trial' : r.subscription_status === 'past_due' ? 'issue' : r.subscription_status === 'canceled' ? 'cancelled' : 'other' }));
+    return `<div class="head"><div><h1>Sign-ups</h1><div class="sub">Couples you send to Union Vault with your link</div></div>
       <div class="linkbox"><span style="color:var(--muted)">Your referral link</span><br><b id="reflink">${esc(link)}</b> · <a href="#" data-act="copy" data-text="${esc(link)}">Copy</a></div></div>
       <div class="grid">${stat('🧑‍🤝‍🧑', 'Sign-ups', sum.signups, '')}${stat('💳', 'Paying subscribers', sum.active_subscribers, 'active now', 'var(--c-call)')}${stat('💰', 'Commission · ' + qName(nowQ) + ' so far', money(nowQRow ? nowQRow.earned_cents : 0), (sum.rate == null ? 'rate to be agreed' : pctText(sum.rate) + ' of fees, ex-GST') + ' · to ' + fmtDay(nowQEnd), 'var(--gold)')}${stat('🗓️', 'Awaiting payout' + (owedWhen ? ' · ' + esc(owedWhen) : ''), money(sum.unpaid_cents), 'paid quarterly in arrears', 'var(--c-email)')}</div>
-      <div class="eyebrow">Referred sign-ups</div>
-      <div class="tablewrap"><table><tr><th>Referred user</th><th>Signed up</th><th>Plan</th><th>Status</th></tr>${(refs || []).map(r => { const st = r.cancel_state === 'ended' ? 'Cancelled' : r.cancel_state === 'requested' ? 'Cancelling' : (status[r.subscription_status] || r.subscription_status); return `<tr><td class="mono">${esc(r.anon_id)}</td><td>${fmtDay(r.signed_up_at)}</td><td>${planText(r.plan_months, r.plan_amount_cents)}</td><td>${esc(st)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="sub">No sign-ups yet.</td></tr>'}</table></div>
-      <div class="sub" style="margin-top:8px">Referred users are shown by an anonymous ID only — no names or emails.</div>
-      ${await clickListHtml()}
-      <div class="eyebrow">Quarterly statements</div>${agr && agr.status !== 'active' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}<div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
+      <div class="eyebrow">Referred sign-ups</div><div id="su">${signupsInner()}</div>
+      <div class="sub" style="margin-top:8px">Referred users are shown by an anonymous ID only, with no names or emails.</div>`;
+  }
+  const SU_FILTERS = [['all', 'All'], ['paying', 'Paying'], ['trial', 'Free trial'], ['cancelling', 'Cancelling'], ['cancelled', 'Cancelled']];
+  const SU_TAG = { paying: ['Paying', 't-ok'], trial: ['Free trial', 't-wait'], cancelling: ['Cancelling', 't-wait'], cancelled: ['Cancelled', 't-no'], issue: ['Payment issue', 't-wait'], other: ['Signed up', 't-no'] };
+  function signupsInner() {
+    const all = S._refs || [], f = S.suF || 'all', rows = all.filter(r => f === 'all' || r._st === f);
+    const n = k => k === 'all' ? all.length : all.filter(r => r._st === k).length;
+    return `<div class="fchips">${SU_FILTERS.map(([k, l]) => `<button class="fchip${f === k ? ' on' : ''}" data-act="su-f" data-f="${k}">${l} ${n(k)}</button>`).join('')}</div>
+      <div class="rows">${rows.map(r => { const [lab, cls] = SU_TAG[r._st] || SU_TAG.other;
+        return `<div class="rw"><div class="rw-l"><div class="mono">${esc(r.anon_id)}</div><div class="sub">${r.plan_months ? planText(r.plan_months, r.plan_amount_cents) : 'No plan yet'}</div></div><div class="rw-r"><span class="tag ${cls}">${lab}</span><div class="sub">${fmtDay(r.signed_up_at)}</div></div></div>`; }).join('') || '<div class="rw sub">No sign-ups here yet.</div>'}</div>`;
+  }
+  async function vendorStatements() {
+    const { sum } = await loadVendorData();
+    const stRows = (await api.rpc('partner_statements')) || [];
+    const agr = await api.rpc('my_agreement');
+    const firstQ = stRows.length ? qName(parse(String(stRows[stRows.length - 1].period_start).slice(0, 10))) : '';
+    return `<div class="head"><div><h1>Statements</h1><div class="sub">Your quarterly referral commission</div></div></div>${agr && agr.status !== 'active' && agr.status !== 'ended' ? '<div class="note" style="margin-bottom:10px">Your statements appear here once your agreement is active, which needs both you and Union Vault to confirm it on the <b>Agreement</b> tab. Commission keeps building up in the meantime, and nothing is lost.</div>' : ''}<div class="sub" style="margin-bottom:8px">All time${firstQ ? ', since ' + esc(firstQ) : ''}: <b>${money(sum.earned_cents)}</b> earned</div>${statementsHtml(stRows)}`;
+  }
+  async function vendorClicks() {
+    const html = await clickListHtml();
+    return `<div class="head"><div><h1>Click list</h1><div class="sub">Couples who clicked through to your listing, and your bookings</div></div></div>${html}`;
   }
   // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
   // Available at all times, every quarter, with a CSV download. The email domain is hidden on the server.
@@ -264,16 +279,16 @@
   const bkCommission = fee => Math.round(fee * 5) / 100;   // fee in cents -> 5% in cents (display only; the database calculates the real figure)
   function bookingForm(ref, bk, on) {
     const fee = bk && bk.status === 'active' ? (bk.vendor_fee_cents / 100).toFixed(2) : '', svc = bk ? bk.service : 'celebrancy_package';
-    return `<tr><td colspan="5" style="background:var(--surface)"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+    return `<div class="bkform"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
       <label class="sub">Service<br><select id="bk-svc">${Object.entries(SERVICES).map(([k, l]) => `<option value="${k}" ${k === svc ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="sub">Price paid, ex GST, not including add-ons ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
       <label class="sub">Deposit due date<br><input id="bk-dep" type="date" value="${bk && bk.deposit_due_date ? String(bk.deposit_due_date).slice(0, 10) : ''}" style="width:170px"></label>
       <div><div class="sub">Booking Commission (5%)</div><b id="bk-comm">${fee ? money(Math.round(Number(fee) * 5)) : '—'}</b></div>
       <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px">Not booked after all</a>` : ''}</div></div>
-      <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></td></tr>`;
+      <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></div>`;
   }
   // One row per couple: every click by the same account is listed under it, newest first.
-  const clGroups = () => {
+  const clGroupsRaw = () => {
     const m = new Map();
     clFiltered().forEach(r => {
       const k = r.couple_ref || [r.first_names, r.wedding_date, r.email_start].join('|');
@@ -284,17 +299,29 @@
     g.forEach(x => x.clicks.sort((a, b) => new Date(b.clicked_at) - new Date(a.clicked_at)));
     return g.sort((a, b) => new Date(b.clicks[0].clicked_at) - new Date(a.clicks[0].clicked_at));
   };
+  const clGroups = () => { const f = S.clF || 'all'; return clGroupsRaw().filter(g => f === 'all' || (f === 'booked') === !!clStatus(g)); };
+  const clStatus = g => { const ref = g.clicks[0].couple_ref, bk = ref && (S._bk || {})[ref]; return bk && bk.status === 'active' ? bk : null; };
   function clickListInner() {
-    const groups = clGroups(), q = S.clQ || 'all', n = groups.reduce((t, g) => t + g.clicks.length, 0);
-    const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '<span class="sub">not entered</span>';
-    return `<div class="seg" style="margin-top:0">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<button class="${q === k ? 'on' : ''}" data-act="cl-q" data-q="${k}">${l}</button>`).join('')}</div>
-      <div class="sub" style="margin:10px 0">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Several clicks by the same couple are listed together. Use it to confirm which enquiries came through Union Vault. Always available, for every quarter.</div>
-      <div class="tablewrap"><table><tr><th>Couple</th><th>Wedding date</th><th>Partial email</th><th>Latest click</th><th>Booked</th></tr>${groups.map(g => {
-        const ref = g.clicks[0].couple_ref, bk = ref && (S._bk || {})[ref], on = bk && bk.status === 'active', open = S.bkOpen === ref;
-        const cell = !ref ? '' : on ? `<b>${esc(SERVICES[bk.service])}</b><br>${money(bk.vendor_fee_cents)} ex GST<br><span class="sub">Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}<br>Booking Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</span><br><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a>`
-          : `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;margin:0"><input type="checkbox" data-act="bk-open" data-ref="${ref}" ${open ? 'checked' : ''}> Booked</label>${bk ? '<div class="sub">Withdrawn earlier</div>' : ''}`;
-        return `<tr><td>${g.first_names ? esc(g.first_names) : '<span class="sub">no name entered</span>'}</td><td>${wd(g.wedding_date)}</td><td>${esc(g.email_start || '')}</td><td>${clickCell(g.clicks)}</td><td>${cell}</td></tr>${open ? bookingForm(ref, bk, on) : ''}${S.bkHist === ref ? `<tr><td colspan="5" id="bkhist" class="sub">Loading…</td></tr>` : ''}`;
-      }).join('') || '<tr><td colspan="5" class="sub">No clicks in this period.</td></tr>'}</table></div>
+    const q = S.clQ || 'all', f = S.clF || 'all';
+    const base = clGroupsRaw(), nBooked = base.filter(clStatus).length;
+    const groups = clGroups(), n = groups.reduce((t, g) => t + g.clicks.length, 0);
+    const wd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date entered';
+    const chip = (act, key, cur, label, attr) => `<button class="fchip${cur === key ? ' on' : ''}" data-act="${act}" data-${attr}="${key}">${label}</button>`;
+    return `<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
+      <div class="fchips">${chip('cl-f', 'all', f, 'All ' + base.length, 'f')}${chip('cl-f', 'follow', f, 'To follow up ' + (base.length - nBooked), 'f')}${chip('cl-f', 'booked', f, 'Booked ' + nBooked, 'f')}<span class="chipsep"></span>${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => chip('cl-q', k, q, l, 'q')).join('')}</div>
+      <div class="sub" style="margin:2px 0 10px">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Tap a couple for their clicks and to record a booking. Always available, for every quarter.</div>
+      <div class="rowsb">${groups.map(g => {
+        const ref = g.clicks[0].couple_ref, bk = clStatus(g), was = ref && (S._bk || {})[ref], open = S.clOpen === ref, form = S.bkOpen === ref;
+        const name = g.first_names ? esc(g.first_names) : 'No name entered';
+        const sub = bk ? `${wd(g.wedding_date)} · Commission ${money(bk.commission_cents)}` : `${wd(g.wedding_date)} · clicked ${fmtDay(g.clicks[0].clicked_at)}`;
+        const body = !open ? '' : `<div class="bd"><div class="sub">Partial email</div><div class="mono">${esc(g.email_start || 'not available')}</div>
+          <div class="sub" style="margin-top:8px">Clicks, newest first</div><div class="clk">${g.clicks.map(clickLine).join('<br>')}</div>
+          ${bk ? `<div class="bk-ok"><b>✓ Booked</b><div>${esc(SERVICES[bk.service])} · ${money(bk.vendor_fee_cents)} ex GST<br>Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}<br>Booking Commission ${money(bk.commission_cents)}${bk.late ? ' · reported late' : ''}</div>
+            <div style="margin-top:6px"><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a> · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a></div></div>`
+            : ref ? `<div style="margin-top:12px"><button class="btn primary" style="width:100%" data-act="bk-open" data-ref="${ref}">Mark as booked</button>${was ? '<div class="sub" style="margin-top:6px">Withdrawn earlier</div>' : ''}</div>` : ''}
+          ${form ? bookingForm(ref, was, !!bk) : ''}${S.bkHist === ref ? '<div id="bkhist" class="sub">Loading…</div>' : ''}</div>`;
+        return `<div class="rowb${open ? ' open' : ''}"><div class="hd" data-act="cl-open" data-ref="${ref}" role="button" tabindex="0"><div class="g"><div class="nm">${name}</div><div class="s">${sub}</div></div><span class="tag ${bk ? 't-ok' : 't-no'}">${bk ? '✓ Booked' : 'Not booked'}</span><span class="caret">${open ? '▾' : '▸'}</span></div>${body}</div>`;
+      }).join('') || '<div class="rw sub">No couples here yet.</div>'}</div>
       <div style="margin-top:12px"><button class="btn primary" data-act="cl-csv" ${groups.length ? '' : 'disabled'}>Download CSV</button></div>
       <div class="sub" style="margin-top:8px">Couples are told before they click that you will see their first names, wedding date and the part of their email before the @. Use this only to match enquiries and calculate commission, as set out in your agreement.</div>`;
   }
@@ -658,13 +685,14 @@
         body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
         const flags = await api.rpc('partner_summary') || {};
-        tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); if (flags.referral_enabled !== false) tabs.push(['referrals', 'Referrals']); tabs.push(['agreement', 'Agreement']);
+        tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); let clOk = false; try { clOk = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
+        if (flags.referral_enabled !== false) tabs.push(['signups', 'Sign-ups']); if (clOk) tabs.push(['clicks', 'Click list']); if (flags.referral_enabled !== false) tabs.push(['statements', 'Statements']); tabs.push(['agreement', 'Agreement']);
         if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = 'overview';
-        body = S.tab === 'listing' ? await vendorProfile() : S.tab === 'referrals' ? await vendorReferrals() : S.tab === 'agreement' ? await vendorTerms() : await vendorOverview();
+        body = S.tab === 'listing' ? await vendorProfile() : S.tab === 'signups' ? await vendorSignups() : S.tab === 'clicks' ? await vendorClicks() : S.tab === 'statements' ? await vendorStatements() : S.tab === 'agreement' ? await vendorTerms() : await vendorOverview();
       } else { tabs = []; body = '<div class="note">Your account isn’t linked to a vendor listing yet. Please contact <a href="mailto:support@unionvault.app">support@unionvault.app</a>.</div>'; }
       app.innerHTML = shell(tabs, body);
       if (S.tab === 'listing' && S.role === 'vendor') refreshPreview();
-      if (S.tab === 'referrals' && S.role === 'vendor') loadStatementLines();
+      if (S.tab === 'statements' && S.role === 'vendor') loadStatementLines();
     } catch (e) { console.error(e); app.innerHTML = shell([], `<div class="note err">Something went wrong loading this page. ${esc(e.message || e)}</div>`); }
     S.msg = null;
   }
@@ -743,7 +771,10 @@
       if (!(await confirmBox('Give notice for Union Vault?', 'This gives ' + esc(el.dataset.name) + ' 30 days\' written notice on behalf of Union Vault. The agreement ends 30 days from today, and ' + esc(el.dataset.name) + ' is emailed. This cannot be undone.', 'Yes, give notice'))) return;
       S.msg = await giveNotice(el.dataset.partner); render();
     }
-    if (act === 'bk-open') { if (el.tagName !== 'INPUT') e.preventDefault(); S.bkOpen = S.bkOpen === el.dataset.ref && el.tagName === 'INPUT' ? null : el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'cl-open') { S.clOpen = S.clOpen === el.dataset.ref ? null : el.dataset.ref; S.bkOpen = null; S.bkHist = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'cl-f') { S.clF = el.dataset.f; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'su-f') { S.suF = el.dataset.f; const box = document.getElementById('su'); if (box) box.innerHTML = signupsInner(); }
+    if (act === 'bk-open') { if (el.tagName !== 'INPUT') e.preventDefault(); S.bkOpen = el.dataset.ref; S.clOpen = el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'bk-cancel') { S.bkOpen = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'bk-save') {
       const fee = Math.round(Number((document.getElementById('bk-fee') || {}).value) * 100), svc = (document.getElementById('bk-svc') || {}).value;

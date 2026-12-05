@@ -178,3 +178,28 @@ label.chk span{display:flex;flex-direction:column}label.chk small{color:var(--mu
 .p-trial{background:rgba(70,120,200,.14);color:#3d6cb0}.p-paying{background:rgba(70,150,90,.16);color:#3b8a50}.p-cancel{background:rgba(214,140,40,.16);color:#a8680f}.p-ended{background:rgba(130,125,115,.18);color:var(--muted)}
 :root[data-theme=dark] .p-trial{color:#8fb4ee}:root[data-theme=dark] .p-paying{color:#7fcf94}:root[data-theme=dark] .p-cancel{color:#e8b060}
 table a[data-act]{color:var(--gold-deep);font-weight:600;text-decoration:none}table a[data-act]:hover{text-decoration:underline}
+
+/* Sign-ups / Click list: filter chips, rows, accordion */
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px;align-items:center}
+.fchip{border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:99px;padding:6px 12px;font-size:12.5px;cursor:pointer;font-family:inherit}
+.fchip.on{background:var(--gold);border-color:var(--gold);color:#fff}
+.chipsep{width:1px;height:20px;background:var(--border);margin:0 2px}
+.stats2{display:flex;gap:10px;margin-bottom:6px}
+.stats2 .sc{flex:1;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:8px 12px}
+.stats2 .l{font-size:11px;color:var(--muted)}.stats2 .n{font-size:20px;font-family:Georgia,serif}
+.rows,.rowsb{display:flex;flex-direction:column;gap:8px}
+.rw{display:flex;justify-content:space-between;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.rw-r{text-align:right}
+.rowb{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.rowb .hd{display:flex;align-items:center;gap:10px;padding:11px 12px;cursor:pointer}
+.rowb .g{flex:1;min-width:0}.rowb .nm{font-weight:600}.rowb .s{font-size:12px;color:var(--muted)}
+.rowb .caret{color:var(--muted)}
+.rowb .bd{padding:2px 12px 12px;border-top:1px solid var(--border);padding-top:10px}
+.rowb .clk{font-size:12.5px}
+.bk-ok{margin-top:12px;background:var(--surface);border:1px solid var(--green);border-radius:10px;padding:10px 12px;font-size:12.5px}
+.bk-ok b{color:var(--green)}
+.bkform{margin-top:12px;background:var(--surface);border-radius:10px;padding:10px 12px}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:99px;padding:3px 9px;white-space:nowrap;border:1px solid var(--border)}
+.tag.t-ok{color:var(--green);border-color:var(--green)}
+.tag.t-wait{color:var(--gold-deep);border-color:var(--gold)}
+.tag.t-no{color:var(--muted)}
