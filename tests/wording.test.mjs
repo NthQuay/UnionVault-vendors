@@ -17,3 +17,11 @@ test('the booking form, tables and CSV headers say "Booking Fee"', () => {
   assert.match(app, /'Booking Fee ex GST'/);
   assert.doesNotMatch(app, /Price paid, ex GST|<th>Price \(ex GST\)<\/th>|'Price ex GST'/);
 });
+
+test('index.html cache-busting ?v= matches the portal version (bump both on every deploy)', () => {
+  const v = /version:\s*'v([\d.]+)'/.exec(readFileSync(new URL('js/config.js', root), 'utf8'))[1];
+  const html = readFileSync(new URL('index.html', root), 'utf8');
+  const links = [...html.matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)].map(m => m[1]);
+  assert.ok(links.length >= 5, 'expected the local css/js links');
+  for (const l of links) assert.ok(l.endsWith('?v=' + v), l + ' should end with ?v=' + v);
+});

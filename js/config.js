@@ -5,6 +5,6 @@ window.PORTAL_CONFIG = {
   supabaseKey: 'sb_publishable_hWMFKVxJTRH3UqcC9GN_WA_gJ2GNX5T',
   appUrl: 'https://unionvault.app',
   clickDays: 30,
-  // Shown at the bottom of every page. Bump on each deploy (v1.0 -> v1.1 ...) so you can tell which version someone is seeing.
-  version: 'v1.6'
+  // Shown at the bottom of every page. Bump on each deploy (v1.0 -> v1.1 ...) so you can tell which version someone is seeing. Also change the ?v= on the css/js links in index.html to match (a test checks they agree); that is what makes browsers fetch the new files straight away.
+  version: 'v1.7'
 };

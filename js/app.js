@@ -1142,7 +1142,7 @@
       if (demoKind) {   // admins only: anyone else just gets the normal portal, and the sample-data script is never even loaded
         let isAdmin = false; try { isAdmin = !!(await api.rpc('is_admin')); } catch (_) { /* not an admin */ }
         if (isAdmin) {
-          await new Promise(res => { const sc = document.createElement('script'); sc.src = 'js/demo.js'; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
+          await new Promise(res => { const sc = document.createElement('script'); sc.src = 'js/demo.js?v=' + encodeURIComponent(((window.PORTAL_CONFIG || {}).version || '').replace(/^v/, '')); sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
           if (window.PORTAL_DEMO) { api = window.PORTAL_DEMO(demoKind); const d = await api.session(); S.user = d.user; }
         } else history.replaceState(null, '', location.pathname);
       }
