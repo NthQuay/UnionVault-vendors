@@ -251,6 +251,7 @@
   }
   async function vendorStatements() {
     const { sum } = await loadVendorData();
+    S.vName = sum && sum.name;
     const stRows = (await api.rpc('partner_statements')) || [];
     let stm = []; try { stm = (await api.rpc('vendor_statements')) || []; } catch (_) { /* statements not installed yet */ }
     S._pay = null; try { S._pay = await api.rpc('payment_details_view'); } catch (_) { /* payment details not installed yet */ }
@@ -305,18 +306,37 @@
       <label class="sub">Bank receipt<br><input id="sp-f-${esc(s.id)}" type="file" accept="image/*,application/pdf" style="width:230px"></label>
       <button class="btn primary" data-act="stmt-pay" data-id="${esc(s.id)}" data-partner="${esc(s.partner_id)}">Record payment</button></div></div>`;
   const paidLine = s => `<div class="sub" style="margin-top:8px">Paid ${esc(dayLong(s.paid_date))} · reference ${esc(s.payment_reference || '—')} · recorded by ${s.payment_recorded_by === 'sc' ? 'the partner' : 'Union Vault'} · <a href="#" data-act="stmt-receipt" data-path="${esc(s.receipt_path || '')}">View bank receipt</a></div>`;
+  // Invoice from Union Vault for the Booking Commission on a statement (clause 8.4(c)). Not GST-registered, so it is headed "Invoice" and shows no GST.
+  const invoiceBtn = s => s.invoice_no ? `<div style="margin-top:10px"><button class="btn sm" data-act="stmt-invoice" data-id="${esc(s.id)}">View invoice ${esc(s.invoice_no)}</button></div>` : '';
+  function invoiceDoc(s, toName, uv) {
+    const L = (s.lines || []).filter(l => l.type === 'booking' || l.type === 'adjustment');
+    const rowsHtml = L.map(l => `<tr><td>${l.type === 'booking' ? 'Booking Commission' : 'Adjustment'}</td><td>${esc((SERVICES[l.service] || l.service || '') + (l.type === 'booking' ? ' · Booking Fee ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') : ' · ' + (l.reason || '')))}</td><td class="r">${money(l.type === 'booking' ? l.commission_cents : l.commission_cents)}</td></tr>`).join('');
+    const total = Number(s.invoice_cents), net = Math.abs(Number(s.net_cents));
+    const settle = s.payer === 'sc' ? `Referral Commission payable to you, set off under clause 8.1: ${money(s.referral_cents)}. <b>Net payable by you: ${money(net)}.</b>`
+      : s.payer === 'uv' ? `Set off under clause 8.1 against the Referral Commission payable to you (${money(s.referral_cents)}). <b>Nothing is payable by you; Union Vault pays you the net ${money(net)}.</b>` : 'Set off under clause 8.1. Nothing is payable.';
+    const bank = s.payer === 'sc' && uv ? `<p><b>Pay to:</b> ${esc(uv.account_name)} · BSB ${esc(uv.bsb)} · Account ${esc(uv.account_number)}${uv.payid ? ' · PayID ' + esc(uv.payid) : ''}<br><b>Reference:</b> ${esc(stRef(s))}</p>` : '';
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${esc(s.invoice_no)}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#2a2620;max-width:720px;margin:30px auto;padding:0 20px}h1{font:normal 34px Georgia,serif;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{padding:7px 6px;border-bottom:1px solid #e6dfd2;text-align:left;vertical-align:top}.r{text-align:right}.meta{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin:16px 0}.sub{color:#6f675a;font-size:13px}@media print{.noprint{display:none}}</style></head><body>
+      <button class="noprint" onclick="window.print()" style="float:right;padding:8px 14px">Print or save as PDF</button>
+      <h1>Invoice</h1><div class="sub">No GST. Union Vault is not registered for GST. Amounts are in Australian dollars.</div>
+      <div class="meta"><div><b>From</b><br>Union Vault<br>admin@unionvault.app</div><div><b>To</b><br>${esc(toName || '')}</div><div><b>Invoice no.</b> ${esc(s.invoice_no)}<br><b>Date</b> ${esc(dayLong(s.issued_at))}<br><b>Due</b> ${esc(s.payer === 'sc' && s.due_date ? dayLong(s.due_date) : 'Set off, see below')}</div></div>
+      <div><b>Booking Commission, ${esc(stLabel(s))}</b></div>
+      <table><tr><th>Item</th><th>Detail</th><th class="r">Amount</th></tr>${rowsHtml}<tr><td colspan="2"><b>Subtotal</b></td><td class="r">${money(total)}</td></tr><tr><td colspan="2">GST</td><td class="r">$0.00</td></tr><tr><td colspan="2"><b>Total</b></td><td class="r"><b>${money(total)}</b></td></tr></table>
+      <p>${settle}</p>${bank}<p class="sub">Issued under the partnership agreement between Union Vault and ${esc(toName || 'the partner')}. The statement in the Vendor Portal is the full record.</p></body></html>`;
+  }
   function vendorStatementCards(rows) {
     if (!rows.length) return '';
-    return `<div class="eyebrow">Quarterly statements</div><div class="sub" style="margin:0 0 10px">Issued within 14 days after each Quarter. Amounts are in Australian dollars, ex GST.</div>${rows.map(s => { const [cls, txt] = stState(s); return `<div class="card">
+    S._stRows = rows;
+    return `<div class="eyebrow">Quarterly statements</div><div class="sub" style="margin:0 0 10px">Issued within 14 days after each Quarter. Amounts are in Australian dollars. The Referral Commission you receive is GST-inclusive; Union Vault does not add GST.</div>${rows.map(s => { const [cls, txt] = stState(s); return `<div class="card">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
-      <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${esc(stOutcome(s, 'vendor'))}</b></div>
+      <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${esc(stOutcome(s, 'vendor'))}</b></div>${invoiceBtn(s)}
+      ${s.payer === 'uv' && s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Please email Union Vault your invoice for the ' + money(s.referral_cents) + ' Referral Commission (a tax invoice if you are registered for GST; the amount is GST-inclusive).</div>' : ''}
       ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'sc' ? payToBox(S._pay && S._pay.uv, s, 'Union Vault has not added its payment details yet. Please ask Union Vault before paying.') + payForm(s) : s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Union Vault will record its payment here, with the bank receipt.</div>' : ''}
       <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Every line in this statement</summary>${stLines(s.lines)}</details></div>`; }).join('')}`;
   }
   // Admin: statements ready to issue, and those already issued
   async function adminStatements() {
-    const due = (await api.rpc('admin_statements_due')) || [], rows = (await api.rpc('admin_statements')) || [], P = S.stPrev;
-    let uvPay = null; const pPay = {}; try { uvPay = (await api.rpc('payment_details_view')).uv; for (const id of new Set(rows.filter(s => s.status === 'issued' && s.payer === 'uv').map(s => s.partner_id))) pPay[id] = (await api.rpc('payment_details_view', { p_partner: id })).partner; } catch (_) { /* payment details not installed yet */ }
+    const due = (await api.rpc('admin_statements_due')) || [], rows = (await api.rpc('admin_statements')) || [], P = S.stPrev; S._stRows = rows;
+    let uvPay = null; const pPay = {}; try { uvPay = (await api.rpc('payment_details_view')).uv; S._uvPay = uvPay; for (const id of new Set(rows.filter(s => s.status === 'issued' && s.payer === 'uv').map(s => s.partner_id))) pPay[id] = (await api.rpc('payment_details_view', { p_partner: id })).partner; } catch (_) { /* payment details not installed yet */ }
     const prev = !P ? '' : P.error ? `<div class="note">${esc(({ exists: 'That statement has already been issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', agreement_not_ended: 'The agreement has not ended yet.' })[P.error] || 'Could not prepare that statement.')}</div>`
       : `<div class="card" style="border-color:var(--gold)"><div class="eyebrow">Preview (nothing is saved or sent yet)</div><b>${esc(P.partner_name)} · ${esc(stLabel(P))}</b><div style="margin:8px 0">${stTotals({ ...P, partner_name: P.partner_name })}</div><div><b>${stOutcome(P, 'admin')}</b></div>
         <details style="margin-top:10px" open><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(P.lines, true)}</details>
@@ -325,7 +345,7 @@
     return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${payCard(uvPay, 'uv')}${prev}
       <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
-        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>
+        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>${invoiceBtn(s)}
         ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : ''}
         <div style="margin-top:10px"><button class="btn" data-act="stmt-email" data-id="${esc(s.id)}"${s.email_sent_at ? ' data-resend="1"' : ''}>${s.email_sent_at ? 'Resend email' : 'Preview and send email'}</button></div>
         <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines, true)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
@@ -932,6 +952,7 @@
         S.msg = r && r.ok ? { kind: 'ok', text: 'Payment recorded.' } : { kind: 'err', text: say[r && r.error] || 'Could not record the payment.' };
       } catch (err) { S.msg = { kind: 'err', text: 'Could not record the payment: ' + (err.message || err) }; } render(); return;
     }
+    if (act === 'stmt-invoice') { const s = (S._stRows || []).find(x => x.id === el.dataset.id); if (!s) return; const w = window.open('', '_blank'); if (!w) { await alertBox('Invoice', 'Please allow pop-ups to view the invoice.'); return; } w.document.write(invoiceDoc(s, s.partner_name || S.vName, (S._pay && S._pay.uv) || S._uvPay)); w.document.close(); return; }
     if (act === 'stmt-receipt') { e.preventDefault(); try { const u = api.demo ? '#' : await api.receiptUrl(el.dataset.path); if (u !== '#') window.open(u, '_blank', 'noopener'); else await alertBox('Demo', 'No receipt in sample data.'); } catch (err) { await alertBox('Could not open the receipt', err.message || String(err)); } return; }
     if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, 'pdf'); return; }
     if (act === 'agr-dl-admin') { e.preventDefault(); if (S._admAgr && S._admAgr.terms) { const k = await choiceBox('Download a copy', 'Choose a format.', [{ key: 'pdf', label: 'PDF', primary: true }, { key: 'md', label: 'Markdown (.md) file' }]); if (k) await downloadAgreement(S._admAgr, S._admAgr.partner_name, k); } return; }
