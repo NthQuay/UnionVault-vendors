@@ -267,7 +267,7 @@
   const stLabel = s => s.kind === 'final' ? 'Final statement to ' + dayLong(s.period_end) : qName(parse(String(s.period_start).slice(0, 10))) + ' statement';
   const dayLong = d => d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   const todayIso = () => iso(new Date());
-  const stState = s => s.status === 'paid' ? ['t-ok', 'Paid'] : s.status === 'settled' ? ['t-ok', 'Nothing payable'] : String(s.due_date).slice(0, 10) < todayIso() ? ['t-no', 'Overdue'] : ['t-wait', 'Due ' + fmtDay(s.due_date)];
+  const stState = s => s.status === 'void' ? ['t-wait', 'Replaced'] : s.status === 'paid' ? ['t-ok', 'Paid'] : s.status === 'settled' ? ['t-ok', 'Nothing payable'] : String(s.due_date).slice(0, 10) < todayIso() ? ['t-no', 'Overdue'] : ['t-wait', 'Due ' + fmtDay(s.due_date)];
   const stOutcome = (s, who) => {
     const n = money(Math.abs(s.net_cents));
     const due = s.due_date ? dayLong(s.due_date) : '14 days after it is issued';
@@ -307,7 +307,7 @@
       <button class="btn primary" data-act="stmt-pay" data-id="${esc(s.id)}" data-partner="${esc(s.partner_id)}">Record payment</button></div></div>`;
   const paidLine = s => `<div class="sub" style="margin-top:8px">Paid ${esc(dayLong(s.paid_date))} · reference ${esc(s.payment_reference || '—')} · recorded by ${s.payment_recorded_by === 'sc' ? 'the partner' : 'Union Vault'} · <a href="#" data-act="stmt-receipt" data-path="${esc(s.receipt_path || '')}">View bank receipt</a></div>`;
   // Invoice from Union Vault for the Booking Commission on a statement (clause 8.4(c)). Not GST-registered, so it is headed "Invoice" and shows no GST.
-  const invoiceBtn = s => s.invoice_no ? `<div style="margin-top:10px"><button class="btn sm" data-act="stmt-invoice" data-id="${esc(s.id)}">View invoice ${esc(s.invoice_no)}</button></div>` : '';
+  const invoiceBtn = s => s.invoice_no && s.status !== 'void' ? `<div style="margin-top:10px"><button class="btn sm" data-act="stmt-invoice" data-id="${esc(s.id)}">View invoice ${esc(s.invoice_no)}</button></div>` : '';
   function invoiceDoc(s, toName, uv) {
     const F = s.invoice_from || { legal_name: 'Union Vault', abn: '', address: '', email: 'admin@unionvault.app' }, T = s.invoice_to || {};
     const abnTxt = a => a ? String(a).replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4') : '';
@@ -346,8 +346,8 @@
     S._stRows = rows;
     return `<div class="eyebrow">Quarterly statements</div><div class="sub" style="margin:0 0 10px">Issued within 14 days after each Quarter. Amounts are in Australian dollars. The Referral Commission you receive is GST-inclusive; Union Vault does not add GST.</div>${rows.map(s => { const [cls, txt] = stState(s); return `<div class="card">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
-      <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${esc(stOutcome(s, 'vendor'))}</b></div>${invoiceBtn(s)}
-      ${s.payer === 'uv' && s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Please email Union Vault your invoice for the ' + money(s.referral_cents) + ' Referral Commission (a tax invoice if you are registered for GST; the amount is GST-inclusive).</div>' : ''}
+      <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${s.status === 'void' ? 'This statement was replaced by a corrected one. Please use the newer statement.' : esc(stOutcome(s, 'vendor'))}</b></div>${invoiceBtn(s)}
+      ${s.status === 'void' ? '<div class="sub" style="margin-top:6px">Reason: ' + esc(s.void_reason || '') + '</div>' : ''}${s.payer === 'uv' && s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Please email Union Vault your invoice for the ' + money(s.referral_cents) + ' Referral Commission (a tax invoice if you are registered for GST; the amount is GST-inclusive).</div>' : ''}
       ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'sc' ? payToBox(S._pay && S._pay.uv, s, 'Union Vault has not added its payment details yet. Please ask Union Vault before paying.') + payForm(s) : s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Union Vault will record its payment here, with the bank receipt.</div>' : ''}
       <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Every line in this statement</summary>${stLines(s.lines)}</details></div>`; }).join('')}`;
   }
@@ -363,9 +363,9 @@
     return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${payCard(uvPay, 'uv')}${prev}
       <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
-        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>${invoiceBtn(s)}
+        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${s.status === 'void' ? 'Void: replaced by a corrected statement. Reason: ' + esc(s.void_reason || '') : stOutcome(s, 'admin')}</b></div>${invoiceBtn(s)}
         ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : ''}
-        <div style="margin-top:10px"><button class="btn" data-act="stmt-email" data-id="${esc(s.id)}"${s.email_sent_at ? ' data-resend="1"' : ''}>${s.email_sent_at ? 'Resend email' : 'Preview and send email'}</button></div>
+        ${s.status === 'void' ? '' : `<div style="margin-top:10px"><button class="btn" data-act="stmt-email" data-id="${esc(s.id)}"${s.email_sent_at ? ' data-resend="1"' : ''}>${s.email_sent_at ? 'Resend email' : 'Preview and send email'}</button>${s.status === 'issued' ? ` <button class="btn" data-act="stmt-void" data-id="${esc(s.id)}" data-label="${esc(s.partner_name + ' · ' + stLabel(s))}">Void and reissue</button>` : ''}</div>`}
         <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines, true)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
   }
   // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
@@ -950,6 +950,14 @@
         S.msg = r && r.ok ? { kind: 'ok', text: 'Statement issued. Next, preview and send the email.' } : { kind: 'err', text: ({ exists: 'That statement was already issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', admin_only: 'Admin only.' })[r && r.error] || 'Could not issue the statement.' };
         S.stPrev = null; } catch (err) { S.msg = { kind: 'err', text: 'Could not issue the statement: ' + (err.message || err) }; } render(); return;
     }
+    if (act === 'stmt-void') {
+      window._vdReason = '';
+      if (!(await confirmBox('Void and reissue this statement?', `<div class="sub">${esc(el.dataset.label || '')}<br><br>The statement and its invoice are marked <b>void</b> and kept on record. The figures are worked out again and a new statement and invoice (new invoice number) are issued. You then preview and send the new email. This cannot be done once a statement is paid.</div><label class="sub" style="display:block;margin-top:10px">Reason (kept on record, shown to the partner)<textarea id="vd-reason" maxlength="500" rows="3" style="width:100%;margin-top:4px"></textarea></label>`, 'Void and reissue'))) return;
+      const why = (window._vdReason || '').trim(); if (why.length < 5) { await alertBox('Reason needed', 'Please give a short reason (at least 5 characters). Nothing was changed.'); return; }
+      try { const r = await api.rpc('admin_void_reissue_statement', { p_statement: el.dataset.id, p_reason: why });
+        S.msg = r && r.ok ? { kind: 'ok', text: 'The old statement is void and a corrected one has been issued. Next, preview and send the new email.' } : { kind: 'err', text: ({ already_paid: 'This statement has been paid, so it cannot be voided. Correct it in the next statement instead.', already_void: 'This statement is already void.', reason_required: 'Please give a reason.', admin_only: 'Admin only.' })[r && r.error] || 'Could not void and reissue the statement.' };
+      } catch (err) { S.msg = { kind: 'err', text: 'Could not void and reissue: ' + (err.message || err) }; } render(); return;
+    }
     if (act === 'stmt-email') {
       const again = !!el.dataset.resend; let m; try { m = await api.sendStatement(el.dataset.id, true, again); } catch (err) { await alertBox('Could not prepare the email', err.message || String(err)); return; }
       if (!m || m.ok === false) { await alertBox('Could not prepare the email', (m && m.error) || 'Unknown problem'); return; }
@@ -1146,6 +1154,8 @@
     if (info) info.textContent = 'Loaded ' + f.name + ' (' + text.length.toLocaleString('en-AU') + ' characters).' + (nTags ? ' ' + nTags + ' placeholder' + (nTags === 1 ? '' : 's') + ' will be filled in by the vendor when they sign.' : '') + (unk.length ? ' WARNING: these tags are not recognised and will show as written: ' + unk.join(', ') + '.' : '') + ' Check it below, then publish.';
   });
   app.addEventListener('change', e => { const t = e.target; if (t && t.id === 'su-f') { S.suF = t.value; const sb = document.getElementById('su'); if (sb) sb.innerHTML = signupsInner(); return; } if (t && (t.id === 'cl-f' || t.id === 'cl-q')) { S[t.id === 'cl-f' ? 'clF' : 'clQ'] = t.value; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); return; } if (e.target && (e.target.id === 'agree-chk' || e.target.id === 'agree-name')) agreeReady(); });
+  app.addEventListener('input', e => { if (e.target && e.target.id === 'vd-reason') window._vdReason = e.target.value; });
+  document.addEventListener('input', e => { if (e.target && e.target.id === 'vd-reason') window._vdReason = e.target.value; });
   app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-body') { const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(e.target.value) || '<span class="sub">The agreement appears here as you type or upload.</span>'; return; } if (e.target && /^ag-(ln|abn|addr|em)$/.test(e.target.id)) { S._det = readDet(); const bd = document.getElementById('agr-body'); if (bd) bd.innerHTML = window.UVMarkdown.render(window.UVMarkdown.fill((S._myAgr.terms || {}).body_md, S._det)); const er = document.getElementById('ag-err'); if (er) er.textContent = ''; agreeReady(); return; }
     if (e.target && e.target.id === 'agree-name') { agreeReady(); return; } if (e.target && e.target.id === 'bk-fee') { const c = document.getElementById('bk-comm'), v = Number(e.target.value); if (c) c.textContent = v > 0 ? money(Math.round(v * 5)) : '—'; return; }
     // keep the draft in step and refresh the live preview
