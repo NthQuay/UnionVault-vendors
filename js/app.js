@@ -836,6 +836,7 @@
         body = S.tab === 'listing' ? await vendorProfile() : S.tab === 'signups' ? await vendorSignups() : S.tab === 'clicks' ? await vendorClicks() : S.tab === 'statements' ? await vendorStatements() : S.tab === 'agreement' ? await vendorTerms() : await vendorOverview();
       } else { tabs = []; body = '<div class="note">Your account isn’t linked to a vendor listing yet. Please contact <a href="mailto:support@unionvault.app">support@unionvault.app</a>.</div>'; }
       app.innerHTML = shell(tabs, body);
+      { const v = document.getElementById('ver'); if (v) v.style.display = S.tab === 'overview' ? '' : 'none'; } // version label: Overview page only
       if (S.tab === 'listing' && S.role === 'vendor') refreshPreview();
       if (S.tab === 'statements' && S.role === 'vendor') loadStatementLines();
     } catch (e) { console.error(e); app.innerHTML = shell([], `<div class="note err">Something went wrong loading this page. ${esc(e.message || e)}</div>`); }
