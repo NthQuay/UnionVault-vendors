@@ -6,5 +6,5 @@ window.PORTAL_CONFIG = {
   appUrl: 'https://unionvault.app',
   clickDays: 30,
   // Shown at the bottom of every page. Bump on each deploy (v1.0 -> v1.1 ...) so you can tell which version someone is seeing.
-  version: 'v1.4'
+  version: 'v1.5'
 };

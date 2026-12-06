@@ -4,7 +4,7 @@
 
 | Term | Meaning |
 | --- | --- |
-| Booking Commission | 5% of the Vendor Fee, rounded to the nearest cent |
+| Booking Commission | 5% of the Booking Fee, rounded to the nearest cent |
 | Quarter | A period of three months ending 31 March, 30 June, 30 September or 31 December |
 
 ## 2. Parties
@@ -14,7 +14,7 @@
 | Storyline Ceremonies ("SC") | Celebrant & MC, “Short & Sweet” packages |
 | Union Vault ("UV") | Wedding planning app |
 
-**6.1** SC will pay UV a Booking Commission of 5% of the Vendor Fee. A booking comes through UV when:
+**6.1** SC will pay UV a Booking Commission of 5% of the Booking Fee. A booking comes through UV when:
 
 (a) a couple signed in to UV makes a Click to SC's listing;
 
