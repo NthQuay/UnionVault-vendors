@@ -465,7 +465,7 @@
 
   function listingBody(prof) {
     const d = S.draft, last = prof._last;
-    return `<div class="cols"><div><div class="head" style="margin-bottom:8px"><div><h1>Your listing</h1><div class="sub">What couples see on Union Vault’s Recommended vendors page</div></div></div>
+    return `<div class="cols"><div><div class="head" style="margin-bottom:8px"><div><h1>Your listing</h1><div class="sub">What couples see on the Union Vault Vendors Directory</div></div></div>
       <div class="note">Changes are reviewed by Union Vault before they appear (usually within a day). The Google rating and our note about you are added by Union Vault.</div>
       ${last && last.status === 'pending' ? '<div class="note">You have a change waiting for review. Submitting again replaces it.</div>' : ''}
       ${last && last.status === 'rejected' ? `<div class="note err">Your last change wasn’t approved${last.review_note ? ': ' + esc(last.review_note) : ''}.</div>` : ''}
