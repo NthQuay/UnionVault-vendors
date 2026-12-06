@@ -309,19 +309,37 @@
   // Invoice from Union Vault for the Booking Commission on a statement (clause 8.4(c)). Not GST-registered, so it is headed "Invoice" and shows no GST.
   const invoiceBtn = s => s.invoice_no ? `<div style="margin-top:10px"><button class="btn sm" data-act="stmt-invoice" data-id="${esc(s.id)}">View invoice ${esc(s.invoice_no)}</button></div>` : '';
   function invoiceDoc(s, toName, uv) {
+    const F = s.invoice_from || { legal_name: 'Union Vault', abn: '', address: '', email: 'admin@unionvault.app' }, T = s.invoice_to || {};
+    const abnTxt = a => a ? String(a).replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4') : '';
     const L = (s.lines || []).filter(l => l.type === 'booking' || l.type === 'adjustment');
-    const rowsHtml = L.map(l => `<tr><td>${l.type === 'booking' ? 'Booking Commission' : 'Adjustment'}</td><td>${esc((SERVICES[l.service] || l.service || '') + (l.type === 'booking' ? ' · Booking Fee ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') : ' · ' + (l.reason || '')))}</td><td class="r">${money(l.type === 'booking' ? l.commission_cents : l.commission_cents)}</td></tr>`).join('');
-    const total = Number(s.invoice_cents), net = Math.abs(Number(s.net_cents));
-    const settle = s.payer === 'sc' ? `Referral Commission payable to you, set off under clause 8.1: ${money(s.referral_cents)}. <b>Net payable by you: ${money(net)}.</b>`
-      : s.payer === 'uv' ? `Set off under clause 8.1 against the Referral Commission payable to you (${money(s.referral_cents)}). <b>Nothing is payable by you; Union Vault pays you the net ${money(net)}.</b>` : 'Set off under clause 8.1. Nothing is payable.';
-    const bank = s.payer === 'sc' && uv ? `<p><b>Pay to:</b> ${esc(uv.account_name)} · BSB ${esc(uv.bsb)} · Account ${esc(uv.account_number)}${uv.payid ? ' · PayID ' + esc(uv.payid) : ''}<br><b>Reference:</b> ${esc(stRef(s))}</p>` : '';
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${esc(s.invoice_no)}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#2a2620;max-width:720px;margin:30px auto;padding:0 20px}h1{font:normal 34px Georgia,serif;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{padding:7px 6px;border-bottom:1px solid #e6dfd2;text-align:left;vertical-align:top}.r{text-align:right}.meta{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin:16px 0}.sub{color:#6f675a;font-size:13px}@media print{.noprint{display:none}}</style></head><body>
-      <button class="noprint" onclick="window.print()" style="float:right;padding:8px 14px">Print or save as PDF</button>
-      <h1>Invoice</h1><div class="sub">No GST. Union Vault is not registered for GST. Amounts are in Australian dollars.</div>
-      <div class="meta"><div><b>From</b><br>Union Vault<br>admin@unionvault.app</div><div><b>To</b><br>${esc(toName || '')}</div><div><b>Invoice no.</b> ${esc(s.invoice_no)}<br><b>Date</b> ${esc(dayLong(s.issued_at))}<br><b>Due</b> ${esc(s.payer === 'sc' && s.due_date ? dayLong(s.due_date) : 'Set off, see below')}</div></div>
-      <div><b>Booking Commission, ${esc(stLabel(s))}</b></div>
-      <table><tr><th>Item</th><th>Detail</th><th class="r">Amount</th></tr>${rowsHtml}<tr><td colspan="2"><b>Subtotal</b></td><td class="r">${money(total)}</td></tr><tr><td colspan="2">GST</td><td class="r">$0.00</td></tr><tr><td colspan="2"><b>Total</b></td><td class="r"><b>${money(total)}</b></td></tr></table>
-      <p>${settle}</p>${bank}<p class="sub">Issued under the partnership agreement between Union Vault and ${esc(toName || 'the partner')}. The statement in the Vendor Portal is the full record.</p></body></html>`;
+    const rowsHtml = L.map(l => l.type === 'booking'
+      ? `<tr><td>Booking Commission: ${esc(SERVICES[l.service] || l.service || '')}<br><span class="sub">Couple ref ${esc(l.couple_ref || '')} · deposit paid ${l.deposit_paid_date ? esc(fmtDay(l.deposit_paid_date)) : '—'} · clause 6</span></td><td>${money(l.vendor_fee_cents)}</td><td>5%</td><td class="r">${money(l.commission_cents)}</td></tr>`
+      : `<tr><td>Adjustment: ${esc(SERVICES[l.service] || l.service || '')}<br><span class="sub">${esc(l.reason || '')}</span></td><td></td><td></td><td class="r">${money(l.commission_cents)}</td></tr>`).join('');
+    const total = Number(s.invoice_cents), net = Math.abs(Number(s.net_cents)), ref = Number(s.referral_cents);
+    // what is actually payable: the invoice total less the Referral Commission Union Vault owes the partner (clause 8.1)
+    const balance = s.payer === 'sc' ? net : 0;
+    const settle = s.payer === 'uv' ? `Nothing is payable by you. Union Vault pays you the net ${money(net)} (Referral Commission ${money(ref)} less this invoice ${money(total)}).` : s.payer === 'none' ? 'Nothing is payable: the amounts set off exactly.' : '';
+    const bank = s.payer === 'sc' && uv ? `<div class="box"><b>Pay to</b><br>${esc(uv.account_name)} · BSB ${esc(uv.bsb)} · Account ${esc(uv.account_number)}${uv.payid ? ' · PayID ' + esc(uv.payid) : ''}</div>` : '';
+    const when = s.kind === 'final' ? 'Final statement to ' + dayLong(s.period_end) : 'Period: ' + dayLong(s.period_start) + ' to ' + dayLong(s.period_end);
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${esc(s.invoice_no)}</title><style>
+      body{font:14px/1.5 Arial,sans-serif;color:#2a2620;max-width:760px;margin:30px auto;padding:0 24px}h1{font:normal 40px Georgia,serif;margin:0;letter-spacing:.5px}
+      .top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;border-bottom:2px solid #b49a6e;padding-bottom:14px}.logo{font:normal 22px Georgia,serif;text-align:right}.logo small{display:block;font:12px Arial;color:#6f675a}
+      .meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin:18px 0}.meta b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#8a6a2c;margin-bottom:3px}
+      table{border-collapse:collapse;width:100%;margin:12px 0}th{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#6f675a}th,td{padding:8px 6px;border-bottom:1px solid #e6dfd2;text-align:left;vertical-align:top}.r{text-align:right}
+      .box{background:#f3efe8;border-radius:10px;padding:12px 16px;margin:12px 0}.sub{color:#6f675a;font-size:12.5px}.bal td{font-size:16px;border-bottom:2px solid #b49a6e}@media print{.noprint{display:none}}</style></head><body>
+      <button class="noprint" onclick="window.print()" style="position:fixed;top:12px;right:12px;padding:8px 14px">Print or save as PDF</button>
+      <div class="top"><div><h1>Invoice</h1><div class="sub">Not a tax invoice. No GST is charged: the supplier is not registered for GST.</div></div>
+        <div class="logo">${esc(F.legal_name)}<small>Trading as Union Vault<br>${F.abn ? 'ABN ' + esc(abnTxt(F.abn)) + '<br>' : ''}${F.address ? esc(F.address) + '<br>' : ''}${esc(F.email || 'admin@unionvault.app')}</small></div></div>
+      <div class="meta"><div><b>Bill to</b>${esc(T.legal_name || toName || '')}${T.abn ? '<br><span class="sub">ABN ' + esc(abnTxt(T.abn)) + '</span>' : ''}${T.address ? '<br><span class="sub">' + esc(T.address) + '</span>' : ''}</div>
+        <div><b>Invoice</b>No. ${esc(s.invoice_no)}<br>Issued ${esc(dayLong(s.issued_at))}<br>${esc(when)}</div>
+        <div><b>Payment</b>${s.payer === 'sc' && s.due_date ? 'Due ' + esc(dayLong(s.due_date)) : 'Set off, see below'}<br>Reference ${esc(stRef(s))}<br>Currency: AUD</div></div>
+      <table><tr><th>Description</th><th>Booking Fee (ex GST)</th><th>Rate</th><th class="r">Amount</th></tr>${rowsHtml}
+        <tr><td colspan="3">Subtotal</td><td class="r">${money(total)}</td></tr><tr><td colspan="3">GST (not registered)</td><td class="r">$0.00</td></tr>
+        <tr><td colspan="3"><b>Invoice total</b></td><td class="r"><b>${money(total)}</b></td></tr>
+        <tr><td colspan="3">Less: Referral Commission owed by Union Vault to you, set off under clause 8.1</td><td class="r">-${money(ref)}</td></tr>
+        <tr class="bal"><td colspan="3"><b>Balance payable by you</b></td><td class="r"><b>${money(balance)}</b></td></tr></table>
+      ${settle ? `<p>${settle}</p>` : ''}${bank}
+      <p class="sub">Issued under the partnership agreement between Union Vault and ${esc(T.legal_name || toName || 'the partner')} (clause 8.4(c)). The statement in the Vendor Portal is the full record. Queries: ${esc(F.email || 'admin@unionvault.app')}.</p></body></html>`;
   }
   function vendorStatementCards(rows) {
     if (!rows.length) return '';
