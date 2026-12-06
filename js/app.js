@@ -789,6 +789,15 @@
       <div style="margin-top:12px"><button class="btn primary" data-act="bk-admin-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>`;
   }
 
+  // Admin: the order vendors are listed in the app's Recommended Vendors directory (top of the list = first shown).
+  async function adminOrder() {
+    const rows = (await api.rpc('admin_vendor_order')) || [];
+    return `<div class="head"><div><h1>Directory order</h1><div class="sub">The order couples see vendors in the Recommended Vendors directory</div></div></div>
+      <div class="note" style="margin-bottom:10px">The top of this list is shown first. Each category keeps this order too, so the first celebrant here is the first celebrant couples see. Changes save straight away.</div>
+      <div class="rowsb">${rows.map((v, i) => `<div class="rowb"><div class="hd" style="cursor:default"><div class="g"><div class="nm">${i + 1}. ${esc(v.name)}</div><div class="s">${esc(v.category)}${v.published ? '' : ' · not published'}</div></div>
+        <span style="display:flex;gap:6px"><button class="btn" data-act="ord-move" data-id="${esc(v.vendor_id)}" data-dir="-1" aria-label="Move ${esc(v.name)} up" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn" data-act="ord-move" data-id="${esc(v.vendor_id)}" data-dir="1" aria-label="Move ${esc(v.name)} down" ${i === rows.length - 1 ? 'disabled' : ''}>▼</button></span></div></div>`).join('') || '<div class="rw sub">No vendors yet.</div>'}</div>`;
+  }
+
   // Admin: a vendor's clicks matched to the clicking couple's name/email, for a signed
   // commission-partner vendor only (see REFERRAL_PARTNERS) — used to reconcile bookings.
   async function adminExport() {
@@ -826,8 +835,8 @@
     try {
       let tabs, body;
       if (S.role === 'admin') { const nReq = ((await api.rpc('admin_vendor_requests')) || []).filter(r => r.status === 'pending').length;
-        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['bookings', 'Bookings'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'statements', 'bookings', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
-        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'bookings' ? await adminBookings() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
+        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['bookings', 'Bookings'], ['order', 'Directory order'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'statements', 'bookings', 'order', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
+        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'bookings' ? await adminBookings() : S.tab === 'order' ? await adminOrder() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
         const flags = await api.rpc('partner_summary') || {};
         tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); let clOk = false; try { clOk = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
@@ -989,6 +998,14 @@
       const h = document.getElementById('bkhist'); if (h) { const rows = (await api.rpc('vendor_booking_history_for', { p_couple_ref: el.dataset.ref })) || [];
         const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated', deposit_paid: 'Deposit paid', deposit_cleared: 'Deposit marked not paid' };
         h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Booking Fee (ex GST)</th><th>Deposit due</th><th>Deposit paid</th><th>Booking Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${x.deposit_due_date ? esc(fmtDay(x.deposit_due_date)) : '—'}</td><td>${x.deposit_paid_date ? esc(fmtDay(x.deposit_paid_date)) : '—'}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
+    }
+    if (act === 'ord-move') {
+      const rows = (await api.rpc('admin_vendor_order')) || [], ids = rows.map(r => r.vendor_id), i = ids.indexOf(el.dataset.id), j = i + Number(el.dataset.dir);
+      if (i < 0 || j < 0 || j >= ids.length) return;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      const r = await api.rpc('admin_set_vendor_order', { p_ids: ids });
+      if (r && r.error) { await alertBox('Could not save the order', 'Please reload and try again (' + r.error + ').'); return; }
+      render();
     }
     if (act === 'bk-filter') { S.bkF = el.dataset.f; render(); }
     if (act === 'bk-admin-hist') {

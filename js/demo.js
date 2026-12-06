@@ -21,6 +21,7 @@ window.PORTAL_DEMO = function (kind) {
   const BKH = [{ ref: 'priya.d@****', at: '2026-11-20T03:00:00Z', action: 'reported', service: 'celebrancy_package', vendor_fee_cents: 120000, commission_cents: 6000, status: 'active' }, { ref: 'priya.d@****', at: '2026-11-22T03:00:00Z', action: 'edited', service: 'celebrancy_package', vendor_fee_cents: 125000, commission_cents: 6250, status: 'active' }];
   const PD = { uv: { account_name: 'Union Vault Pty Ltd', bsb: '000-000', account_number: '00000000', payid: 'admin@unionvault.app', updated_at: '2026-05-01T00:00:00Z', changed: false, changed_at: null }, partner: { account_name: 'Storyline Ceremonies', bsb: '000-000', account_number: '11112222', updated_at: '2026-12-03T00:00:00Z', changed: true, changed_at: '2026-12-03T00:00:00Z' } };
   const pdErr = a => (String(a.p_name || '').trim().length < 2 ? 'bad_name' : !/^\d{6}$/.test(String(a.p_bsb || '').replace(/[\s-]/g, '')) ? 'bad_bsb' : !/^\d{5,9}$/.test(String(a.p_acct || '').replace(/[\s-]/g, '')) ? 'bad_account' : '');
+  const VO = [{ vendor_id: 'storyline', name: 'Storyline Ceremonies', category: 'Celebrants', published: true }, { vendor_id: 'jordanleef', name: 'Jordan Leef Photography', category: 'Photographers', published: true }, { vendor_id: 'newco', name: 'Bloom & Co Florals', category: 'Florists', published: false }];
   const R = {
     is_admin: kind === 'admin',
     my_vendor_id: kind === 'affiliate' ? null : 'storyline',
@@ -99,6 +100,8 @@ window.PORTAL_DEMO = function (kind) {
     admin_payouts: [
       { id: 'p1', partner_id: '1', name: 'Storyline Ceremonies', period_start: '2026-07-01', period_end: '2026-09-30', total_cents: 2395, status: 'paid', paid_at: '2026-10-14', reference: 'BANK-2231' }],
     affiliate_create_payout: { status: 'created' }, affiliate_mark_payout_paid: { status: 'paid' }, affiliate_void_payout: { status: 'voided' },
+    admin_vendor_order: () => VO.slice(),
+    admin_set_vendor_order: ({ p_ids }) => { const m = Object.fromEntries(VO.map(v => [v.vendor_id, v])); VO.splice(0, VO.length, ...p_ids.map(id => m[id])); return { ok: true }; },
     admin_vendor_requests: [
       { id: 'q1', status: 'pending', created_at: new Date(Date.now() - 3 * 3600000).toISOString(), name: 'Sam Carter', business: 'Bloom & Wild Florals', email: 'sam@bloomandwild.example', phone: '0412 345 678', website: 'https://instagram.com/bloomandwild', about: 'Wedding florist in Brisbane and the Gold Coast. Bouquets, ceremony arches and table styling. We have worked with around 80 couples since 2021.', reviewed_at: null, review_note: null, want_listing: true, want_affiliate: true },
       { id: 'q2', status: 'pending', created_at: new Date(Date.now() - 26 * 3600000).toISOString(), name: 'Priya Nair', business: 'Nair Films', email: 'priya@nairfilms.example', phone: '0498 111 222', website: 'https://nairfilms.example', about: 'Wedding videography, highlight films and full-day coverage across South East Queensland.', reviewed_at: null, review_note: null, want_listing: false, want_affiliate: true },
