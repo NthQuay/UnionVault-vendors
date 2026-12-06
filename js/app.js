@@ -327,7 +327,7 @@
       .meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin:18px 0}.meta b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#8a6a2c;margin-bottom:3px}
       table{border-collapse:collapse;width:100%;margin:12px 0}th{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#6f675a}th,td{padding:8px 6px;border-bottom:1px solid #e6dfd2;text-align:left;vertical-align:top}.r{text-align:right}
       .box{background:#f3efe8;border-radius:10px;padding:12px 16px;margin:12px 0}.sub{color:#6f675a;font-size:12.5px}.bal td{font-size:16px;border-bottom:2px solid #b49a6e}@media print{.noprint{display:none}}</style></head><body>
-      <button class="noprint" onclick="window.print()" style="position:fixed;top:12px;right:12px;padding:8px 14px">Print or save as PDF</button>
+      <div class="noprint" style="text-align:right;margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Print or save as PDF</button></div>
       <div class="top"><div><h1>Invoice</h1><div class="sub">Not a tax invoice. No GST is charged: the supplier is not registered for GST.</div></div>
         <div class="logo">${esc(F.legal_name)}<small>Trading as Union Vault<br>${F.abn ? 'ABN ' + esc(abnTxt(F.abn)) + '<br>' : ''}${F.address ? esc(F.address) + '<br>' : ''}${esc(F.email || 'admin@unionvault.app')}</small></div></div>
       <div class="meta"><div><b>Bill to</b>${esc(T.legal_name || toName || '')}${T.abn ? '<br><span class="sub">ABN ' + esc(abnTxt(T.abn)) + '</span>' : ''}${T.address ? '<br><span class="sub">' + esc(T.address) + '</span>' : ''}</div>
