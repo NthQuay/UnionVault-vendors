@@ -789,13 +789,17 @@
       <div style="margin-top:12px"><button class="btn primary" data-act="bk-admin-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>`;
   }
 
-  // Admin: the order vendors are listed in the app's Recommended Vendors directory (top of the list = first shown).
+  // Admin: the order vendors are listed in the app's Recommended Vendors directory. Vendors sit in their category; arrange the
+  // vendors inside a category and the categories themselves. Saved as one flat list (the directory sorts by it).
+  const ordGroups = rows => { const g = []; rows.forEach(v => { let x = g.find(y => y.cat === v.category); if (!x) g.push(x = { cat: v.category, v: [] }); x.v.push(v); }); return g; };
   async function adminOrder() {
-    const rows = (await api.rpc('admin_vendor_order')) || [];
-    return `<div class="head"><div><h1>Directory order</h1><div class="sub">The order couples see vendors in the Recommended Vendors directory</div></div></div>
-      <div class="note" style="margin-bottom:10px">The top of this list is shown first. Each category keeps this order too, so the first celebrant here is the first celebrant couples see. Changes save straight away.</div>
-      <div class="rowsb">${rows.map((v, i) => `<div class="rowb"><div class="hd" style="cursor:default"><div class="g"><div class="nm">${i + 1}. ${esc(v.name)}</div><div class="s">${esc(v.category)}${v.published ? '' : ' · not published'}</div></div>
-        <span style="display:flex;gap:6px"><button class="btn" data-act="ord-move" data-id="${esc(v.vendor_id)}" data-dir="-1" aria-label="Move ${esc(v.name)} up" ${i === 0 ? 'disabled' : ''}>▲</button><button class="btn" data-act="ord-move" data-id="${esc(v.vendor_id)}" data-dir="1" aria-label="Move ${esc(v.name)} down" ${i === rows.length - 1 ? 'disabled' : ''}>▼</button></span></div></div>`).join('') || '<div class="rw sub">No vendors yet.</div>'}</div>`;
+    const groups = ordGroups((await api.rpc('admin_vendor_order')) || []);
+    const mv = (act, id, dir, label, off) => `<button class="btn" data-act="${act}" data-id="${esc(id)}" data-dir="${dir}" aria-label="${label}" ${off ? 'disabled' : ''}>${dir < 0 ? '▲' : '▼'}</button>`;
+    return `<div class="head"><div><h1>Directory order</h1><div class="sub">How vendors are arranged in the app's Recommended Vendors directory</div></div></div>
+      <div class="note" style="margin-bottom:10px">Arrange the vendors within each category, and the categories themselves. The top is shown first, and the first vendor in a category is the first couples see for it. Changes save straight away.</div>
+      ${groups.map((g, gi) => `<div class="eyebrow" style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 6px"><span>${esc(g.cat)}</span><span style="display:flex;gap:6px;align-items:center"><span class="sub">Category</span>${mv('ord-cat', g.cat, -1, 'Move ' + esc(g.cat) + ' up', gi === 0)}${mv('ord-cat', g.cat, 1, 'Move ' + esc(g.cat) + ' down', gi === groups.length - 1)}</span></div>
+        <div class="rowsb">${g.v.map((v, i) => `<div class="rowb"><div class="hd" style="cursor:default"><div class="g"><div class="nm">${i + 1}. ${esc(v.name)}</div><div class="s">${v.published ? 'Published' : 'Not published'}</div></div>
+          <span style="display:flex;gap:6px">${mv('ord-move', v.vendor_id, -1, 'Move ' + esc(v.name) + ' up', i === 0)}${mv('ord-move', v.vendor_id, 1, 'Move ' + esc(v.name) + ' down', i === g.v.length - 1)}</span></div></div>`).join('')}</div>`).join('') || '<div class="rw sub">No vendors yet.</div>'}`;
   }
 
   // Admin: a vendor's clicks matched to the clicking couple's name/email, for a signed
@@ -999,11 +1003,11 @@
         const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated', deposit_paid: 'Deposit paid', deposit_cleared: 'Deposit marked not paid' };
         h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Booking Fee (ex GST)</th><th>Deposit due</th><th>Deposit paid</th><th>Booking Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${x.deposit_due_date ? esc(fmtDay(x.deposit_due_date)) : '—'}</td><td>${x.deposit_paid_date ? esc(fmtDay(x.deposit_paid_date)) : '—'}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
     }
-    if (act === 'ord-move') {
-      const rows = (await api.rpc('admin_vendor_order')) || [], ids = rows.map(r => r.vendor_id), i = ids.indexOf(el.dataset.id), j = i + Number(el.dataset.dir);
-      if (i < 0 || j < 0 || j >= ids.length) return;
-      [ids[i], ids[j]] = [ids[j], ids[i]];
-      const r = await api.rpc('admin_set_vendor_order', { p_ids: ids });
+    if (act === 'ord-move' || act === 'ord-cat') {
+      const groups = ordGroups((await api.rpc('admin_vendor_order')) || []), dir = Number(el.dataset.dir);
+      if (act === 'ord-cat') { const i = groups.findIndex(g => g.cat === el.dataset.id), j = i + dir; if (i < 0 || j < 0 || j >= groups.length) return; [groups[i], groups[j]] = [groups[j], groups[i]]; }
+      else { const g = groups.find(x => x.v.some(v => v.vendor_id === el.dataset.id)); if (!g) return; const i = g.v.findIndex(v => v.vendor_id === el.dataset.id), j = i + dir; if (j < 0 || j >= g.v.length) return; [g.v[i], g.v[j]] = [g.v[j], g.v[i]]; }
+      const r = await api.rpc('admin_set_vendor_order', { p_ids: groups.flatMap(g => g.v.map(v => v.vendor_id)) });
       if (r && r.error) { await alertBox('Could not save the order', 'Please reload and try again (' + r.error + ').'); return; }
       render();
     }
