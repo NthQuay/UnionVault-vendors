@@ -47,7 +47,7 @@
       reviewRequest: async (id, approve, note) => { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(C.supabaseUrl + '/functions/v1/vendor-request-review', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ id, approve, note }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'review failed'); return j; },
       upload: async (path, blob) => { const { error } = await sb.storage.from('vendor-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (error) throw error; return path; },
       notifyBank: async () => { try { await sb.functions.invoke('bank-change-notify', { body: {} }); } catch (_) { /* the change is saved either way */ } },
-      sendStatement: async (id, dry) => { const { data, error } = await sb.functions.invoke('send-statement', { body: { statement_id: id, dry_run: !!dry } }); if (error) throw error; return data; },
+      sendStatement: async (id, dry, resend) => { const { data, error } = await sb.functions.invoke('send-statement', { body: { statement_id: id, dry_run: !!dry, resend: !!resend } }); if (error) throw error; return data; },
       uploadStmtReceipt: async (path, file) => { const { error } = await sb.storage.from('statement-receipts').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) throw error; return path; },
       receiptUrl: async path => { const { data, error } = await sb.storage.from('statement-receipts').createSignedUrl(path, 300); if (error) throw error; return data.signedUrl; },
       uploadReceipt: async (path, file) => { const { error } = await sb.storage.from('payout-receipts').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false }); if (error) throw error; return path; }
@@ -327,7 +327,7 @@
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
         <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${stOutcome(s, 'admin')}</b></div>
         ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : ''}
-        <div style="margin-top:10px">${!s.email_sent_at ? `<button class="btn" data-act="stmt-email" data-id="${esc(s.id)}">Preview and send email</button>` : ''}</div>
+        <div style="margin-top:10px"><button class="btn" data-act="stmt-email" data-id="${esc(s.id)}"${s.email_sent_at ? ' data-resend="1"' : ''}>${s.email_sent_at ? 'Resend email' : 'Preview and send email'}</button></div>
         <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines, true)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
   }
   // Click List (agreement clause 7): first names, wedding date and the start of the email, for vendors with a signed agreement.
@@ -882,10 +882,10 @@
         S.stPrev = null; } catch (err) { S.msg = { kind: 'err', text: 'Could not issue the statement: ' + (err.message || err) }; } render(); return;
     }
     if (act === 'stmt-email') {
-      let m; try { m = await api.sendStatement(el.dataset.id, true); } catch (err) { await alertBox('Could not prepare the email', err.message || String(err)); return; }
+      const again = !!el.dataset.resend; let m; try { m = await api.sendStatement(el.dataset.id, true, again); } catch (err) { await alertBox('Could not prepare the email', err.message || String(err)); return; }
       if (!m || m.ok === false) { await alertBox('Could not prepare the email', (m && m.error) || 'Unknown problem'); return; }
-      if (!(await confirmBox('Send this email?', `<div class="sub">To: <b>${esc(m.to || '(no address)')}</b> (the admins are copied)<br>From: Union Vault &lt;statements@unionvault.app&gt;<br>Subject: <b>${esc(m.subject)}</b></div><pre style="white-space:pre-wrap;font:inherit;font-size:13px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;margin:10px 0 0;max-height:46vh;overflow:auto">${esc(m.text)}</pre>`, 'Send email'))) return;
-      try { const r = await api.sendStatement(el.dataset.id, false); S.msg = r && r.ok ? { kind: 'ok', text: 'Email sent.' } : { kind: 'err', text: 'The email could not be sent: ' + ((r && r.error) || 'unknown problem') }; } catch (err) { S.msg = { kind: 'err', text: 'The email could not be sent: ' + (err.message || err) }; }
+      if (!(await confirmBox(again ? 'Resend this email?' : 'Send this email?', `<div class="sub">To: <b>${esc(m.to || '(no address)')}</b> (the admins are copied)<br>From: Union Vault &lt;statements@unionvault.app&gt;<br>Subject: <b>${esc(m.subject)}</b></div><pre style="white-space:pre-wrap;font:inherit;font-size:13px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;margin:10px 0 0;max-height:46vh;overflow:auto">${esc(m.text)}</pre>`, 'Send email'))) return;
+      try { const r = await api.sendStatement(el.dataset.id, false, again); S.msg = r && r.ok ? { kind: 'ok', text: again ? 'Email resent.' : 'Email sent.' } : { kind: 'err', text: 'The email could not be sent: ' + ((r && r.error) || 'unknown problem') }; } catch (err) { S.msg = { kind: 'err', text: 'The email could not be sent: ' + (err.message || err) }; }
       render(); return;
     }
     if (act === 'stmt-pay') {
