@@ -789,14 +789,14 @@
       <div style="margin-top:12px"><button class="btn primary" data-act="bk-admin-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>`;
   }
 
-  // Admin: the order vendors are listed in the app's Recommended Vendors directory. Vendors sit in their category; arrange the
+  // Admin: the order vendors are listed in the app's Vendors Directory. Vendors sit in their category; arrange the
   // vendors inside a category and the categories themselves. Saved as one flat list (the directory sorts by it).
   const ordGroups = rows => { const g = []; rows.forEach(v => { let x = g.find(y => y.cat === v.category); if (!x) g.push(x = { cat: v.category, v: [] }); x.v.push(v); }); return g; };
   async function adminOrder() {
     const groups = ordGroups((await api.rpc('admin_vendor_order')) || []);
     let f = S.ordCat || ''; if (f && !groups.some(g => g.cat === f)) f = S.ordCat = '';
     const mv = (act, id, dir, label, off) => `<button class="btn" data-act="${act}" data-id="${esc(id)}" data-dir="${dir}" aria-label="${label}" ${off ? 'disabled' : ''}>${dir < 0 ? '▲' : '▼'}</button>`;
-    return `<div class="head"><div><h1>Directory order</h1><div class="sub">How vendors are arranged in the app's Recommended Vendors directory</div></div></div>
+    return `<div class="head"><div><h1>Directory order</h1><div class="sub">How vendors are arranged in the app's Vendors Directory</div></div></div>
       <div class="note" style="margin-bottom:10px">Arrange the vendors within each category, and the categories themselves. The top is shown first, and the first vendor in a category is the first couples see for it. Changes save straight away.</div>
       <div class="seg" style="margin:0 0 4px;flex-wrap:wrap"><button class="${f ? '' : 'on'}" data-act="ord-filter" data-cat="">All categories</button>${groups.map(g => `<button class="${f === g.cat ? 'on' : ''}" data-act="ord-filter" data-cat="${esc(g.cat)}">${esc(g.cat)}</button>`).join('')}</div>
       ${groups.map((g, gi) => ({ g, gi })).filter(x => !f || x.g.cat === f).map(({ g, gi }) => `<div class="eyebrow" style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 6px"><span>${esc(g.cat)}</span>${f ? '' : `<span style="display:flex;gap:6px;align-items:center"><span class="sub">Category</span>${mv('ord-cat', g.cat, -1, 'Move ' + esc(g.cat) + ' up', gi === 0)}${mv('ord-cat', g.cat, 1, 'Move ' + esc(g.cat) + ' down', gi === groups.length - 1)}</span>`}</div>
