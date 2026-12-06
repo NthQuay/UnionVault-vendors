@@ -774,6 +774,21 @@
       <div class="sub" style="margin-top:8px">Commission in this view: <b>${money(sumC)}</b></div>`;
   }
 
+  // Admin: every partner's bookings and the commission due per settlement quarter (read-only; vendors edit their own).
+  async function adminBookings() {
+    const all = (await api.rpc('admin_vendor_bookings')) || [], f = S.bkF || 'active';
+    const rows = all.filter(b => f === 'all' || b.status === f);
+    S._bkRows = rows;
+    const q = d => d ? qName(parse(String(d).slice(0, 10))) : 'Not yet (deposit unpaid)', day = d => d ? esc(fmtDay(d)) : '—';
+    const tot = rows.filter(b => b.status === 'active').reduce((t, b) => t + Number(b.commission_cents || 0), 0);
+    const chip = (k, l) => `<button class="fchip${f === k ? ' on' : ''}" data-act="bk-filter" data-f="${k}">${l}</button>`;
+    return `<div class="head"><div><h1>Bookings</h1><div class="sub">Bookings reported by partners, and the Booking Commission due each quarter</div></div></div>
+      <div class="seg" style="margin-top:0">${chip('active', 'Active')}${chip('withdrawn', 'Withdrawn')}${chip('all', 'All')}</div>
+      <div class="sub" style="margin:10px 0">${rows.length} booking${rows.length === 1 ? '' : 's'} · active Booking Commission ${money(tot)}</div>
+      <div class="tablewrap"><table><tr><th>Partner</th><th>Couple</th><th>Service</th><th>Price (ex GST)</th><th>Commission</th><th>Deposit due</th><th>Deposit paid</th><th>Settles in</th><th>Status</th><th></th></tr>${rows.map(b => `<tr><td>${esc(b.partner_name)}</td><td>${esc(b.couple_ref)}</td><td>${esc(SERVICES[b.service] || b.service)}</td><td>${money(b.vendor_fee_cents)}</td><td>${money(b.commission_cents)}</td><td>${day(b.deposit_due_date)}</td><td>${day(b.deposit_paid_date)}</td><td>${q(b.settles_quarter)}${b.late ? ' <span class="chip">late</span>' : ''}</td><td>${b.status === 'active' ? 'Active' : 'Withdrawn'}</td><td><a href="#" data-act="bk-admin-hist" data-id="${b.booking_id}">${Number(b.edits) ? 'History (' + b.edits + ')' : 'History'}</a></td></tr>${S.bkAdminHist === b.booking_id ? '<tr><td colspan="10"><div id="bkadminhist" class="sub">Loading…</div></td></tr>' : ''}`).join('') || '<tr><td colspan="10" class="sub">No bookings here yet.</td></tr>'}</table></div>
+      <div style="margin-top:12px"><button class="btn primary" data-act="bk-admin-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>`;
+  }
+
   // Admin: a vendor's clicks matched to the clicking couple's name/email, for a signed
   // commission-partner vendor only (see REFERRAL_PARTNERS) — used to reconcile bookings.
   async function adminExport() {
@@ -811,8 +826,8 @@
     try {
       let tabs, body;
       if (S.role === 'admin') { const nReq = ((await api.rpc('admin_vendor_requests')) || []).filter(r => r.status === 'pending').length;
-        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'statements', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
-        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
+        tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['bookings', 'Bookings'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'statements', 'bookings', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
+        body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'bookings' ? await adminBookings() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
         const flags = await api.rpc('partner_summary') || {};
         tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); let clOk = false; try { clOk = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
@@ -974,9 +989,24 @@
         const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated', deposit_paid: 'Deposit paid', deposit_cleared: 'Deposit marked not paid' };
         h.className = ''; h.style.padding = '0'; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Deposit due</th><th>Deposit paid</th><th>Booking Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${x.deposit_due_date ? esc(fmtDay(x.deposit_due_date)) : '—'}</td><td>${x.deposit_paid_date ? esc(fmtDay(x.deposit_paid_date)) : '—'}</td><td>${money(x.commission_cents)}</td></tr>`).join('')}</table>`; }
     }
+    if (act === 'bk-filter') { S.bkF = el.dataset.f; render(); }
+    if (act === 'bk-admin-hist') {
+      e.preventDefault(); S.bkAdminHist = S.bkAdminHist === el.dataset.id ? null : el.dataset.id; await render();
+      const h = document.getElementById('bkadminhist'); if (h) { const rows = (await api.rpc('admin_booking_history', { p_booking: el.dataset.id })) || [];
+        const L = { reported: 'Reported', edited: 'Edited', withdrawn: 'Withdrawn', reinstated: 'Reinstated', deposit_paid: 'Deposit paid', deposit_cleared: 'Deposit marked not paid' };
+        h.className = ''; h.innerHTML = `<table style="background:var(--surface)"><tr><th>When</th><th>Change</th><th>Service</th><th>Price (ex GST)</th><th>Commission</th></tr>${rows.map(x => `<tr><td>${fmtWhen(x.at)}</td><td>${L[x.action] || esc(x.action)}</td><td>${esc(SERVICES[x.service] || x.service)}</td><td>${money(x.vendor_fee_cents)}</td><td>${money(x.commission_cents)}</td></tr>`).join('') || '<tr><td colspan="5">No history.</td></tr>'}</table>`; }
+    }
+    if (act === 'bk-admin-csv') {
+      const rows = S._bkRows || [], cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const lines = [['Partner', 'Couple', 'Service', 'Price ex GST', 'Booking Commission', 'Deposit due', 'Deposit paid', 'Settles in quarter starting', 'Late', 'Status', 'Reported (ISO)', 'Last changed (ISO)'].map(cell).join(',')]
+        .concat(rows.map(b => [b.partner_name, b.couple_ref, SERVICES[b.service] || b.service, (b.vendor_fee_cents / 100).toFixed(2), (b.commission_cents / 100).toFixed(2), b.deposit_due_date || '', b.deposit_paid_date || '', b.settles_quarter || '', b.late ? 'Yes' : 'No', b.status, b.reported_at, b.updated_at].map(cell).join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'union-vault-bookings-' + S.bkF + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      try { await api.rpc('log_export', { p_kind: 'booking_report_csv', p_partner: null, p_rows: rows.length }); } catch (_) { /* logging must never block a download */ }
+    }
     if (act === 'cl-csv') {
       const groups = clGroups(), rows = groups, cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-      const lines = [['First names', 'Wedding date', 'Partial email', 'Number of clicks', 'First click (ISO)', 'Latest click (ISO)', 'All clicks (newest first)'].map(cell).join(',')].concat(groups.map(g => { const c = g.clicks; return [g.first_names, g.wedding_date, g.email_start, c.length, c[c.length - 1].clicked_at, c[0].clicked_at, c.map(x => x.clicked_at + ' ' + (LINKS[x.link] || x.link)).join('; ')].map(cell).join(','); }));
+      const lines = [['First names', 'Wedding date', 'Partial email', 'Number of clicks', 'First click (ISO)', 'Latest click (ISO)', 'All clicks (newest first)', 'Booked', 'Service', 'Price ex GST', 'Booking Commission', 'Deposit due', 'Deposit paid'].map(cell).join(',')].concat(groups.map(g => { const c = g.clicks; const b = clStatus(g); return [g.first_names, g.wedding_date, g.email_start, c.length, c[c.length - 1].clicked_at, c[0].clicked_at, c.map(x => x.clicked_at + ' ' + (LINKS[x.link] || x.link)).join('; '), b ? 'Yes' : 'No', b ? (SERVICES[b.service] || b.service) : '', b ? (b.vendor_fee_cents / 100).toFixed(2) : '', b ? (b.commission_cents / 100).toFixed(2) : '', b && b.deposit_due_date ? String(b.deposit_due_date).slice(0, 10) : '', b && b.deposit_paid_date ? String(b.deposit_paid_date).slice(0, 10) : ''].map(cell).join(','); }));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'union-vault-click-list-' + clRange().name + '.csv';
       document.body.appendChild(a); a.click(); a.remove();
       try { await api.rpc('log_export', { p_kind: 'click_list_csv', p_partner: null, p_rows: rows.length }); } catch (_) { /* logging must never block a download */ }

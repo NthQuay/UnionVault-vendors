@@ -33,6 +33,8 @@ window.PORTAL_DEMO = function (kind) {
     vendor_clicks_all: days, vendor_recent_clicks: recent,
     vendor_click_list_access: kind === 'vendor',
     vendor_bookings: () => BK.slice(),
+    admin_vendor_bookings: () => BK.map((b, i) => ({ ...b, booking_id: 'b' + i, partner_id: 'p1', partner_name: 'Storyline Ceremonies', click_quarter: b.settles_quarter, edits: i ? 0 : 1 })),
+    admin_booking_history: ({ p_booking }) => (p_booking === 'b0' ? BKH : []).slice().reverse().map(h => ({ ...h })),
     vendor_booking_history_for: ({ p_couple_ref }) => BKH.filter(h => h.ref === p_couple_ref).reverse(),
     vendor_set_booking: ({ p_couple_ref, p_service, p_fee_cents, p_deposit_due }) => { const c = Math.round(p_fee_cents * 0.05), now = new Date().toISOString(); let b = BK.find(x => x.couple_ref === p_couple_ref);
       const act = !b ? 'reported' : b.status === 'withdrawn' ? 'reinstated' : 'edited';
