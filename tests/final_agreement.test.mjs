@@ -16,9 +16,9 @@ test('a new booking asks for the date the couple booked and passes it on', () =>
   assert.match(app, /id="bk-bkd"/);
   assert.match(app, /p_booked: bkd/);
 });
-test('outside-window bookings are flagged to SC and UV, and only UV can approve', () => {
-  assert.match(app, /Booked more than 6 months after the couple/);
-  assert.match(app, /admin_set_booking_window/);
+test('outside-window bookings are flagged to SC and UV and always excluded', () => {
+  assert.match(app, /Booked more than 6 months after the couple’s last click/);
+  assert.doesNotMatch(app, /admin_set_booking_window|bk-window|window_approved/);   // an outside-window booking is always excluded
 });
 test('deposits count in the Quarter SC confirms them', () => {
   assert.match(app, /Quarter in which you confirm the deposit/);

@@ -59,7 +59,7 @@ window.PORTAL_DEMO = function (kind) {
       { id: 's0', kind: 'quarter', period_start: '2026-01-01', period_end: '2026-03-31', referral_cents: 9000, booking_cents: 0, adjustment_cents: 0, net_cents: 9000, payer: 'uv', status: 'paid', issued_at: '2026-04-09T01:00:00Z', due_date: '2026-04-23', paid_date: '2026-04-20', payment_reference: 'BANK-2231', receipt_path: 'p1/s0/r.pdf', payment_recorded_by: 'uv', partner_id: 'p1',
         lines: [{ type: 'referral', at: '2026-02-02T02:00:00Z', kind: 'payment', commission_cents: 9000 }] }],
     admin_statements: () => R.vendor_statements.map(s => ({ ...s, partner_name: 'Storyline Ceremonies', email_sent_at: s.id === 's2' ? null : '2026-04-10T01:00:00Z' })),
-    admin_mark_sc_invoice_received: { ok: true }, record_sc_invoice: { ok: true }, admin_set_booking_window: { ok: true },
+    admin_mark_sc_invoice_received: { ok: true }, record_sc_invoice: { ok: true },
     admin_void_reissue_statement: () => ({ ok: true, statement_id: 'new', voided: 's2' }),
     admin_statements_due: [{ partner_id: 'p1', name: 'Storyline Ceremonies', period_start: '2026-10-01', period_end: '2026-12-31', kind: 'quarter' }],
     admin_statement_preview: a => ({ ok: true, partner_id: a.p_partner, partner_name: 'Storyline Ceremonies', kind: 'quarter', period_start: a.p_q, period_end: '2026-12-31', referral_cents: 31000, booking_cents: 12500, adjustment_cents: -2500, net_cents: 21000, payer: 'uv',
