@@ -350,6 +350,10 @@
       ${settle ? `<p>${settle}</p>` : ''}${bank}
       <p class="sub">Issued under the partnership agreement between Union Vault and ${esc(T.legal_name || toName || 'the partner')} (clause 8.4(c)). The statement in the Vendor Portal is the full record. Queries: ${esc(F.email || 'admin@unionvault.app')}.</p></body></html>`;
   }
+  // a final statement goes straight to the partner by email: from the end date they cannot log in to read it
+  async function autoSendFinal(id) {
+    try { const r = await api.sendStatement(id, false, false); return r && r.ok ? { ok: true } : { ok: false, why: (r && r.error) || 'unknown problem' }; } catch (err) { return { ok: false, why: err.message || String(err) }; }
+  }
   function vendorStatementCards(rows) {
     if (!rows.length) return '';
     S._stRows = rows;
@@ -373,7 +377,7 @@
       <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
         <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${s.status === 'void' ? 'Void: replaced by a corrected statement. Reason: ' + esc(s.void_reason || '') : stOutcome(s, 'admin')}</b></div>${invoiceBtn(s)}${scInvoiceBox(s, true)}
-        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : ''}
+        ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : s.status === 'issued' && s.payer === 'sc' && s.kind === 'final' ? '<div class="sub" style="margin-top:8px">The partner can no longer log in. When they pay, record the payment for them here (they email you the reference and receipt).</div>' + payForm(s) : ''}
         ${s.status === 'void' ? '' : `<div style="margin-top:10px"><button class="btn" data-act="stmt-email" data-id="${esc(s.id)}"${s.email_sent_at ? ' data-resend="1"' : ''}>${s.email_sent_at ? 'Resend email' : 'Preview and send email'}</button>${s.status === 'issued' ? ` <button class="btn" data-act="stmt-void" data-id="${esc(s.id)}" data-label="${esc(s.partner_name + ' · ' + stLabel(s))}">Void and reissue</button>` : ''}</div>`}
         <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines, true)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
   }
@@ -435,7 +439,7 @@
     return `${nDue ? `<div class="note" style="border-color:var(--gold)"><b>${nDue} deposit${nDue === 1 ? '' : 's'} to confirm</b></div>` : ''}<div class="stats2"><div class="sc"><div class="l">Couples</div><div class="n">${base.length}</div></div><div class="sc"><div class="l">Booked</div><div class="n">${nBooked}</div></div></div>
       <div class="fsel"><label>Show<select id="cl-f"><option value="all"${f === 'all' ? ' selected' : ''}>All couples (${base.length})</option><option value="follow"${f === 'follow' ? ' selected' : ''}>To follow up (${base.length - nBooked})</option><option value="booked"${f === 'booked' ? ' selected' : ''}>Booked (${nBooked})</option><option value="confirm"${f === 'confirm' ? ' selected' : ''}>Deposit to confirm (${nConf})</option></select></label>
         <label>Period<select id="cl-q">${[['all', 'All time'], ['cur', 'This quarter'], ['prev', 'Last quarter']].map(([k, l]) => `<option value="${k}"${q === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-      <div class="sub" style="margin:2px 0 10px">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Tap a couple for their clicks and to record a booking. Always available, for every quarter.</div>
+      <div class="sub" style="margin:2px 0 10px">${groups.length} couple${groups.length === 1 ? '' : 's'} (${n} click${n === 1 ? '' : 's'}) from signed-in couples. Tap a couple for their clicks and to record a booking. Always available, for every quarter, until the agreement ends.</div>
       <div class="rowsb">${groups.map(g => {
         const ref = g.clicks[0].couple_ref, bk = clStatus(g), was = ref && (S._bk || {})[ref], open = S.clOpen === ref, form = S.bkOpen === ref;
         const name = g.first_names ? esc(g.first_names) : 'No name entered';
@@ -893,6 +897,9 @@
         body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'bookings' ? await adminBookings() : S.tab === 'order' ? await adminOrder() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
         const flags = await api.rpc('partner_summary') || {};
+        if (flags.ended) {   // the agreement has ended: access to the whole portal ends on the end date (clause 11.5); UV keeps all the data
+          app.innerHTML = shell([], `<div class="card"><h1 style="margin-top:0">Your agreement has ended</h1><p>The partnership agreement ended${flags.end_date ? ' on ' + esc(dayLong(flags.end_date)) : ''}, and access to the Vendor Portal has ended with it.</p><p class="sub">Union Vault emails the final statement and invoice to you directly. If you have a question about them, reply to that email or write to <a href="mailto:admin@unionvault.app">admin@unionvault.app</a>.</p></div>`); return;
+        }
         tabs = [['overview', 'Overview']]; if (flags.has_listing !== false) tabs.push(['listing', 'Your listing']); let clOk = false; try { clOk = !!(await api.rpc('vendor_click_list_access')); } catch (_) { /* older database */ }
         if (flags.referral_enabled !== false) tabs.push(['signups', 'Sign-ups']); if (clOk) tabs.push(['clicks', 'Click list']); if (flags.referral_enabled !== false) tabs.push(['statements', 'Statements']); tabs.push(['agreement', 'Agreement']);
         if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = 'overview';
@@ -955,8 +962,9 @@
     if (act === 'stmt-prev-close') { S.stPrev = null; render(); return; }
     if (act === 'stmt-issue') {
       const P = S.stPrev; if (!P || P.error) return;
-      if (!(await confirmBox('Issue this statement?', 'The figures for ' + esc(P.partner_name) + ' (' + esc(stLabel(P)) + ') are frozen once issued. ' + esc(stOutcome(P, 'admin').replace(/<[^>]+>/g, '')) + ' Nothing is emailed until you choose to.', 'Issue'))) return;
+      if (!(await confirmBox('Issue this statement?', 'The figures for ' + esc(P.partner_name) + ' (' + esc(stLabel(P)) + ') are frozen once issued. ' + esc(stOutcome(P, 'admin').replace(/<[^>]+>/g, '')) + (P.kind === 'final' ? ' Because the partner can no longer log in, the final statement and invoice are emailed to them straight away.' : ' Nothing is emailed until you choose to.'), 'Issue'))) return;
       try { const r = await api.rpc('admin_issue_statement', { p_partner: el.dataset.partner, p_q: el.dataset.q, p_final: !!el.dataset.final });
+        if (r && r.ok && P.kind === 'final') { const m = await autoSendFinal(r.statement_id); S.msg = { kind: m.ok ? 'ok' : 'err', text: m.ok ? 'Final statement issued and emailed to the partner with the invoice.' : 'Final statement issued, but the email could not be sent (' + m.why + '). Use "Preview and send email" on it.' }; S.stPrev = null; render(); return; }
         S.msg = r && r.ok ? { kind: 'ok', text: 'Statement issued. Next, preview and send the email.' } : { kind: 'err', text: ({ exists: 'That statement was already issued.', quarter_not_finished: 'That quarter has not finished yet.', terms_not_accepted: 'This partner has not signed the current agreement.', admin_only: 'Admin only.' })[r && r.error] || 'Could not issue the statement.' };
         S.stPrev = null; } catch (err) { S.msg = { kind: 'err', text: 'Could not issue the statement: ' + (err.message || err) }; } render(); return;
     }
@@ -965,6 +973,8 @@
       if (!(await confirmBox('Void and reissue this statement?', `<div class="sub">${esc(el.dataset.label || '')}<br><br>The statement and its invoice are marked <b>void</b> and kept on record. The figures are worked out again and a new statement and invoice (new invoice number) are issued. You then preview and send the new email. This cannot be done once a statement is paid.</div><label class="sub" style="display:block;margin-top:10px">Reason (kept on record, shown to the partner)<textarea id="vd-reason" maxlength="500" rows="3" style="width:100%;margin-top:4px"></textarea></label>`, 'Void and reissue'))) return;
       const why = (window._vdReason || '').trim(); if (why.length < 5) { await alertBox('Reason needed', 'Please give a short reason (at least 5 characters). Nothing was changed.'); return; }
       try { const r = await api.rpc('admin_void_reissue_statement', { p_statement: el.dataset.id, p_reason: why });
+        const wasFinal = ((S._stRows || []).find(x => x.id === el.dataset.id) || {}).kind === 'final';
+        if (r && r.ok && wasFinal && r.statement_id) { const m = await autoSendFinal(r.statement_id); S.msg = { kind: m.ok ? 'ok' : 'err', text: m.ok ? 'The old final statement is void and the corrected one has been issued and emailed to the partner.' : 'The corrected final statement was issued, but the email could not be sent (' + m.why + '). Use "Preview and send email" on it.' }; render(); return; }
         S.msg = r && r.ok ? { kind: 'ok', text: 'The old statement is void and a corrected one has been issued. Next, preview and send the new email.' } : { kind: 'err', text: ({ already_paid: 'This statement has been paid, so it cannot be voided. Correct it in the next statement instead.', already_void: 'This statement is already void.', reason_required: 'Please give a reason.', admin_only: 'Admin only.' })[r && r.error] || 'Could not void and reissue the statement.' };
       } catch (err) { S.msg = { kind: 'err', text: 'Could not void and reissue: ' + (err.message || err) }; } render(); return;
     }

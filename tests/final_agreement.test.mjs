@@ -32,3 +32,10 @@ test('SC uploads its invoice and the due date follows receipt', () => {
   assert.match(app, /record_sc_invoice/); assert.match(app, /admin_mark_sc_invoice_received/);
   assert.match(app, /effective_due/); assert.match(app, /Waiting for invoice/);
 });
+
+test('on the end date the whole portal closes; the final statement is emailed because SC can no longer log in', () => {
+  assert.match(app, /Your agreement has ended/);
+  assert.match(app, /flags\.ended/);
+  assert.match(app, /autoSendFinal/);
+  assert.doesNotMatch(app, /Click List[^'`]{0,60}after the (end|agreement)/i);
+});
