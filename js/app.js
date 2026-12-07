@@ -267,10 +267,11 @@
   const stLabel = s => s.kind === 'final' ? 'Final statement to ' + dayLong(s.period_end) : qName(parse(String(s.period_start).slice(0, 10))) + ' statement';
   const dayLong = d => d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   const todayIso = () => iso(new Date());
-  const stState = s => s.status === 'void' ? ['t-wait', 'Replaced'] : s.status === 'paid' ? ['t-ok', 'Paid'] : s.status === 'settled' ? ['t-ok', 'Nothing payable'] : String(s.due_date).slice(0, 10) < todayIso() ? ['t-no', 'Overdue'] : ['t-wait', 'Due ' + fmtDay(s.due_date)];
+  const stState = s => s.status === 'void' ? ['t-wait', 'Replaced'] : s.status === 'paid' ? ['t-ok', 'Paid'] : s.status === 'settled' ? ['t-ok', 'Nothing payable'] : s.payer === 'uv' && !s.sc_invoice_received_at ? ['t-wait', 'Waiting for invoice'] : String(s.effective_due || s.due_date).slice(0, 10) < todayIso() ? ['t-no', 'Overdue'] : ['t-wait', 'Due ' + fmtDay(s.effective_due || s.due_date)];
   const stOutcome = (s, who) => {
     const n = money(Math.abs(s.net_cents));
-    const due = s.due_date ? dayLong(s.due_date) : '14 days after it is issued';
+    const dd = s.payer === 'uv' ? s.effective_due : s.due_date;
+    const due = dd ? dayLong(dd) : s.payer === 'uv' ? '14 days after Union Vault receives the invoice for the Referral Commission' : '14 days after it is issued';
     if (s.payer === 'none') return 'Nothing is payable for this period.';
     if (who === 'vendor') return s.payer === 'uv' ? `Union Vault owes you ${n}, due ${due}.` : `You owe Union Vault ${n}, due ${due}.`;
     return s.payer === 'uv' ? `You owe ${esc(s.partner_name || 'the partner')} ${n}, due ${due}.` : `${esc(s.partner_name || 'The partner')} owes you ${n}, due ${due}.`;
@@ -296,10 +297,18 @@
     <tr><td>Booking Commission (${s.partner_name ? 'the partner owes' : 'you owe'} Union Vault)</td><td style="text-align:right">${money(-k * s.booking_cents)}</td></tr>
     ${Number(s.adjustment_cents) ? `<tr><td>Adjustment: bookings cancelled after an earlier statement</td><td style="text-align:right">${money(-k * s.adjustment_cents)}</td></tr>` : ''}
     <tr><td><b>Net</b></td><td style="text-align:right"><b>${money(k * s.net_cents)}</b></td></tr></table>`; };
-  const stLines = (lines, admin) => { const L = lines || [], k = admin ? -1 : 1; if (!L.length) return '<div class="sub">No activity in this period.</div>'; const row = l => l.type === 'referral' ? ['Referral Commission', (l.kind === 'reversal' ? 'Refund or reversal, ' : 'Subscription, ') + fmtDay(l.at), k * l.commission_cents]
-      : l.type === 'booking' ? ['Booking Commission', (SERVICES[l.service] || l.service) + ' · ' + 'Booking Fee ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') + (l.late ? ' (late)' : ''), -k * l.commission_cents]
+  const stLines = (lines, admin) => { const L = lines || [], k = admin ? -1 : 1; if (!L.length) return '<div class="sub">No activity in this period.</div>'; const row = l => l.type === 'referral' ? ['Referral Commission', (l.kind === 'reversal' ? 'Refund or reversal, ' : 'Subscription, ') + fmtDay(l.at) + (l.plan_months ? ' · ' + (l.plan_months === 1 ? 'monthly' : l.plan_months === 12 ? 'yearly' : l.plan_months + '-month') + ' plan' : '') + (l.paid_cents != null ? ' · ' + money(l.paid_cents) + ' ex GST' + (l.kind === 'reversal' ? ' refunded' : ' paid') : ''), k * l.commission_cents]
+      : l.type === 'booking' ? ['Booking Commission', (SERVICES[l.service] || l.service) + ' · ' + 'Booking Fee ' + money(l.vendor_fee_cents) + ' ex GST · deposit paid ' + (l.deposit_paid_date ? fmtDay(l.deposit_paid_date) : '—') + (l.booked_date ? ' · booked ' + fmtDay(l.booked_date) : ''), -k * l.commission_cents]
       : ['Adjustment', (SERVICES[l.service] || l.service) + ' · ' + (l.reason || ''), -k * l.commission_cents];
     return `<div class="tablewrap"><table><tr><th>Type</th><th>Detail</th><th style="text-align:right">Amount</th></tr>${L.map(l => { const [a, b, c] = row(l); return `<tr><td>${esc(a)}</td><td class="sub">${esc(b)}</td><td style="text-align:right">${money(c)}</td></tr>`; }).join('')}</table></div>`; };
+  // SC's own invoice for the Referral Commission (8.4(d)): SC uploads it, UV can also record the day it received it by email
+  const scInvoiceBox = (s, admin) => {
+    if (s.status === 'void' || s.payer !== 'uv' || !(s.referral_cents > 0)) return '';   // when SC owes UV, UV's invoice already deducts the Referral Commission
+    const got = s.sc_invoice_received_at ? `<div class="sub" style="margin-top:6px">Invoice for the ${money(s.referral_cents)} Referral Commission received ${esc(dayLong(s.sc_invoice_received_at))}${s.sc_invoice_path ? ` · <a href="#" data-act="stmt-receipt" data-path="${esc(s.sc_invoice_path)}">view the file</a>` : ''}. ${s.status === 'paid' ? '' : s.payer === 'uv' ? 'Payment is due ' + esc(dayLong(s.effective_due)) + ' (14 days from the later of the statement date and this date).' : ''}</div>` : '';
+    if (s.status !== 'issued') return got;
+    if (admin) return got + `<div class="bkform" style="margin-top:10px"><div class="sub" style="margin-bottom:6px">${s.sc_invoice_received_at ? 'Change the date Union Vault received the invoice' : 'The partner has not sent its invoice for the ' + money(s.referral_cents) + ' Referral Commission yet. If it arrived by email, record the date you received it.'}</div><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="sub">Date received<br><input id="si-d-${esc(s.id)}" type="date" max="${todayIso()}" style="width:160px"></label><button class="btn" data-act="stmt-inv-recv" data-id="${esc(s.id)}">Record</button></div></div>`;
+    return got + (s.sc_invoice_received_at ? '' : `<div class="bkform" style="margin-top:10px"><div class="sub" style="margin-bottom:6px">Please send your invoice for the ${money(s.referral_cents)} Referral Commission within 14 days of this statement (a tax invoice if you are registered for GST; the amount is GST-inclusive, so Union Vault does not add GST). Union Vault does not have to pay until it has your invoice.</div><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="sub">Your invoice (PDF or image)<br><input id="si-f-${esc(s.id)}" type="file" accept="image/*,application/pdf" style="width:250px"></label><button class="btn primary" data-act="stmt-inv-up" data-id="${esc(s.id)}" data-partner="${esc(s.partner_id)}">Upload invoice</button></div></div>`);
+  };
   const payForm = s => `<div class="bkform" style="margin-top:10px"><div class="sub" style="margin-bottom:6px">After you pay, record it here: the date, the bank reference and the bank receipt (PDF or screenshot).</div>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="sub">Date paid<br><input id="sp-d-${esc(s.id)}" type="date" max="${todayIso()}" style="width:160px"></label>
       <label class="sub">Bank reference<br><input id="sp-r-${esc(s.id)}" maxlength="100" style="width:180px"></label>
@@ -347,7 +356,7 @@
     return `<div class="eyebrow">Quarterly statements</div><div class="sub" style="margin:0 0 10px">Issued within 14 days after each Quarter. Amounts are in Australian dollars. The Referral Commission you receive is GST-inclusive; Union Vault does not add GST.</div>${rows.map(s => { const [cls, txt] = stState(s); return `<div class="card">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
       <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))}</div>${stTotals(s)}<div style="margin-top:8px"><b>${s.status === 'void' ? 'This statement was replaced by a corrected one. Please use the newer statement.' : esc(stOutcome(s, 'vendor'))}</b></div>${invoiceBtn(s)}
-      ${s.status === 'void' ? '<div class="sub" style="margin-top:6px">Reason: ' + esc(s.void_reason || '') + '</div>' : ''}${s.payer === 'uv' && s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Please email Union Vault your invoice for the ' + money(s.referral_cents) + ' Referral Commission (a tax invoice if you are registered for GST; the amount is GST-inclusive).</div>' : ''}
+      ${s.status === 'void' ? '<div class="sub" style="margin-top:6px">Reason: ' + esc(s.void_reason || '') + '</div>' : ''}${scInvoiceBox(s, false)}
       ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'sc' ? payToBox(S._pay && S._pay.uv, s, 'Union Vault has not added its payment details yet. Please ask Union Vault before paying.') + payForm(s) : s.status === 'issued' ? '<div class="sub" style="margin-top:6px">Union Vault will record its payment here, with the bank receipt.</div>' : ''}
       <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Every line in this statement</summary>${stLines(s.lines)}</details></div>`; }).join('')}`;
   }
@@ -363,7 +372,7 @@
     return `<div class="head"><div><h1>Statements</h1><div class="sub">Each finished Quarter: Referral Commission against Booking Commission, netted into one amount.</div></div></div>${payCard(uvPay, 'uv')}${prev}
       <div class="eyebrow">Ready to issue</div>${due.length ? `<div class="tablewrap"><table><tr><th>Partner</th><th>Period</th><th></th></tr>${due.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(stLabel(d))}</td><td style="text-align:right"><button class="btn sm" data-act="stmt-preview" data-partner="${esc(d.partner_id)}" data-q="${esc(String(d.period_start).slice(0, 10))}" data-final="${d.kind === 'final' ? '1' : ''}">Preview</button></td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is waiting to be issued.</div>'}
       <div class="eyebrow">Issued</div>${rows.length ? rows.map(s => { const [cls, txt] = stState(s); return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(s.partner_name)} · ${esc(stLabel(s))}</b><span class="tag ${cls}">${esc(txt)}</span></div>
-        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${s.status === 'void' ? 'Void: replaced by a corrected statement. Reason: ' + esc(s.void_reason || '') : stOutcome(s, 'admin')}</b></div>${invoiceBtn(s)}
+        <div class="sub" style="margin:2px 0 8px">Issued ${esc(dayLong(s.issued_at))} · ${s.email_sent_at ? 'emailed ' + esc(dayLong(s.email_sent_at)) : '<b>not emailed yet</b>'}</div>${stTotals(s)}<div style="margin-top:8px"><b>${s.status === 'void' ? 'Void: replaced by a corrected statement. Reason: ' + esc(s.void_reason || '') : stOutcome(s, 'admin')}</b></div>${invoiceBtn(s)}${scInvoiceBox(s, true)}
         ${s.status === 'paid' ? paidLine(s) : s.status === 'issued' && s.payer === 'uv' ? payToBox(pPay[s.partner_id], s, 'This partner has not added their bank details yet.') + payForm(s) : ''}
         ${s.status === 'void' ? '' : `<div style="margin-top:10px"><button class="btn" data-act="stmt-email" data-id="${esc(s.id)}"${s.email_sent_at ? ' data-resend="1"' : ''}>${s.email_sent_at ? 'Resend email' : 'Preview and send email'}</button>${s.status === 'issued' ? ` <button class="btn" data-act="stmt-void" data-id="${esc(s.id)}" data-label="${esc(s.partner_name + ' · ' + stLabel(s))}">Void and reissue</button>` : ''}</div>`}
         <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Every line</summary>${stLines(s.lines, true)}</details></div>`; }).join('') : '<div class="note">No statements issued yet.</div>'}`;
@@ -396,10 +405,11 @@
     return `<div class="bkform"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
       <label class="sub">Service<br><select id="bk-svc">${Object.entries(SERVICES).map(([k, l]) => `<option value="${k}" ${k === svc ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="sub">Booking Fee, ex GST ($)<br><input id="bk-fee" type="number" min="1" step="0.01" inputmode="decimal" value="${fee}" placeholder="e.g. 1000.00" style="width:190px"></label>
+      <label class="sub">Date the couple booked<br><input id="bk-bkd" type="date" max="${iso(new Date())}" value="${bk && bk.booked_date ? String(bk.booked_date).slice(0, 10) : ''}" style="width:170px"></label>
       <label class="sub">Deposit due date<br><input id="bk-dep" type="date" value="${bk && bk.deposit_due_date ? String(bk.deposit_due_date).slice(0, 10) : ''}" style="width:170px"></label>
       <div><div class="sub">Booking Commission (5%)</div><b id="bk-comm">${fee ? money(Math.round(Number(fee) * 5)) : '—'}</b></div>
       <div><button class="btn primary" data-act="bk-save" data-ref="${ref}">${on ? 'Save changes' : 'Save booking'}</button> <button class="btn" data-act="bk-cancel">Cancel</button> ${on ? `<a href="#" data-act="bk-withdraw" data-ref="${ref}" style="margin-left:8px;white-space:nowrap">Booking cancelled</a>` : ''}</div></div>
-      <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple.</div></div>`;
+      <div class="sub" style="margin-top:8px">Changes are kept in a history that Union Vault can see. One booking per couple. A Booking Commission is payable when the couple booked within 6 months after they clicked through to you; a booking made later is flagged and is only counted if Union Vault approves it.</div></div>`;
   }
   // One row per couple: every click by the same account is listed under it, newest first.
   const clGroupsRaw = () => {
@@ -432,8 +442,8 @@
         const ds = depState(bk), sub = bk ? `${wd(g.wedding_date)} · Commission ${money(bk.commission_cents)}` : `${wd(g.wedding_date)} · clicked ${fmtDay(g.clicks[0].clicked_at)}`;
         const body = !open ? '' : `<div class="bd"><div class="sub">Partial email</div><div class="mono">${esc(g.email_start || 'not available')}</div>
           <div class="sub" style="margin-top:8px">Clicks, newest first</div><div class="clk">${g.clicks.map(clickLine).join('<br>')}</div>
-          ${bk ? `<div class="bk-ok"><b>${ds === 'paid' ? '✓ Booked · deposit paid' : 'Booked · deposit not yet paid'}</b><div>${esc(SERVICES[bk.service])} · Booking Fee ${money(bk.vendor_fee_cents)} ex GST<br>Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}${ds === 'paid' ? '<br>Deposit paid ' + esc(fmtDay(bk.deposit_paid_date)) + ' · counts in ' + esc(qName(parse(String(bk.settles_quarter).slice(0, 10)))) + (bk.late ? ' (confirmed late)' : '') : ''}<br>Booking Commission ${money(bk.commission_cents)}</div>
-            ${ds !== 'paid' ? `<div style="margin-top:8px"><button class="btn primary" style="width:100%" data-act="dep-open" data-ref="${ref}">Deposit paid</button><div class="sub" style="margin-top:4px">The Booking Commission counts in the Quarter the deposit is paid.</div></div>` : ''}
+          ${bk ? `<div class="bk-ok"><b>${ds === 'paid' ? '✓ Booked · deposit paid' : 'Booked · deposit not yet paid'}</b><div>${esc(SERVICES[bk.service])} · Booking Fee ${money(bk.vendor_fee_cents)} ex GST<br>Deposit due ${bk.deposit_due_date ? esc(fmtDay(bk.deposit_due_date)) : '—'}${ds === 'paid' ? '<br>Deposit paid ' + esc(fmtDay(bk.deposit_paid_date)) + ' · counts in ' + esc(qName(parse(String(bk.settles_quarter).slice(0, 10)))) : ''}<br>Booked ${bk.booked_date ? esc(fmtDay(bk.booked_date)) : '—'}<br>Booking Commission ${money(bk.commission_cents)}</div>${bk.outside_window ? `<div class="note" style="margin-top:8px;border-color:var(--gold)"><b>Booked more than 6 months after the couple’s click.</b> ${bk.window_approved ? 'Union Vault has approved this booking, so the Booking Commission counts.' : 'No Booking Commission is counted unless Union Vault approves it.'}</div>` : ''}
+            ${ds !== 'paid' ? `<div style="margin-top:8px"><button class="btn primary" style="width:100%" data-act="dep-open" data-ref="${ref}">Deposit paid</button><div class="sub" style="margin-top:4px">The Booking Commission counts in the Quarter in which you confirm the deposit here.</div></div>` : ''}
             ${S.depOpen === ref ? `<div class="bkform"><label class="sub">Date the deposit was paid<br><input id="dep-date" type="date" max="${iso(new Date())}" value="${bk.deposit_paid_date ? String(bk.deposit_paid_date).slice(0, 10) : iso(new Date())}"></label> <button class="btn primary" data-act="dep-save" data-ref="${ref}">Save</button> <button class="btn" data-act="dep-cancel">Cancel</button></div>` : ''}
             <div style="margin-top:6px"><a href="#" data-act="bk-open" data-ref="${ref}">Edit</a>${ds === 'paid' ? ` · <a href="#" data-act="dep-open" data-ref="${ref}">Change paid date</a> · <a href="#" data-act="dep-clear" data-ref="${ref}">Not paid after all</a>` : ''} · <a href="#" data-act="bk-hist" data-ref="${ref}">History${bk.edits ? ' (' + bk.edits + ' edit' + (bk.edits === 1 ? '' : 's') + ')' : ''}</a></div></div>`
             : ref ? `<div style="margin-top:12px"><button class="btn primary" style="width:100%" data-act="bk-open" data-ref="${ref}">Mark as booked</button>${was ? '<div class="sub" style="margin-top:6px">Withdrawn earlier</div>' : ''}</div>` : ''}
@@ -823,7 +833,7 @@
     return `<div class="head"><div><h1>Bookings</h1><div class="sub">Bookings reported by partners, and the Booking Commission due each quarter</div></div></div>
       <div class="seg" style="margin-top:0">${chip('active', 'Active')}${chip('withdrawn', 'Withdrawn')}${chip('all', 'All')}</div>
       <div class="sub" style="margin:10px 0">${rows.length} booking${rows.length === 1 ? '' : 's'} · active Booking Commission ${money(tot)}</div>
-      <div class="tablewrap"><table><tr><th>Partner</th><th>Couple</th><th>Service</th><th>Booking Fee (ex GST)</th><th>Commission</th><th>Deposit due</th><th>Deposit paid</th><th>Settles in</th><th>Status</th><th></th></tr>${rows.map(b => `<tr><td>${esc(b.partner_name)}</td><td>${esc(b.couple_ref)}</td><td>${esc(SERVICES[b.service] || b.service)}</td><td>${money(b.vendor_fee_cents)}</td><td>${money(b.commission_cents)}</td><td>${day(b.deposit_due_date)}</td><td>${day(b.deposit_paid_date)}</td><td>${q(b.settles_quarter)}${b.late ? ' <span class="chip">late</span>' : ''}</td><td>${b.status === 'active' ? 'Active' : 'Withdrawn'}</td><td><a href="#" data-act="bk-admin-hist" data-id="${b.booking_id}">${Number(b.edits) ? 'History (' + b.edits + ')' : 'History'}</a></td></tr>${S.bkAdminHist === b.booking_id ? '<tr><td colspan="10"><div id="bkadminhist" class="sub">Loading…</div></td></tr>' : ''}`).join('') || '<tr><td colspan="10" class="sub">No bookings here yet.</td></tr>'}</table></div>
+      <div class="tablewrap"><table><tr><th>Partner</th><th>Couple</th><th>Service</th><th>Booking Fee (ex GST)</th><th>Commission</th><th>Deposit due</th><th>Booked</th><th>6-month window</th><th>Deposit paid</th><th>Counts in</th><th>Status</th><th></th></tr>${rows.map(b => `<tr><td>${esc(b.partner_name)}</td><td>${esc(b.couple_ref)}</td><td>${esc(SERVICES[b.service] || b.service)}</td><td>${money(b.vendor_fee_cents)}</td><td>${money(b.commission_cents)}</td><td>${day(b.deposit_due_date)}</td><td>${day(b.booked_date)}</td><td>${b.outside_window ? `<span class="chip">Outside</span>${b.window_approved_at ? ' approved' : ''}<br><span class="sub">Click ${day(b.window_click_at)}</span> <a href="#" data-act="bk-window" data-id="${b.booking_id}" data-approve="${b.window_approved_at ? '' : '1'}">${b.window_approved_at ? 'Withdraw approval' : 'Approve'}</a>` : 'Inside'}</td><td>${day(b.deposit_paid_date)}</td><td>${q(b.settles_quarter)}</td><td>${b.status === 'active' ? 'Active' : 'Withdrawn'}</td><td><a href="#" data-act="bk-admin-hist" data-id="${b.booking_id}">${Number(b.edits) ? 'History (' + b.edits + ')' : 'History'}</a></td></tr>${S.bkAdminHist === b.booking_id ? '<tr><td colspan="12"><div id="bkadminhist" class="sub">Loading…</div></td></tr>' : ''}`).join('') || '<tr><td colspan="12" class="sub">No bookings here yet.</td></tr>'}</table></div>
       <div style="margin-top:12px"><button class="btn primary" data-act="bk-admin-csv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>`;
   }
 
@@ -978,6 +988,21 @@
         S.msg = r && r.ok ? { kind: 'ok', text: 'Payment recorded.' } : { kind: 'err', text: say[r && r.error] || 'Could not record the payment.' };
       } catch (err) { S.msg = { kind: 'err', text: 'Could not record the payment: ' + (err.message || err) }; } render(); return;
     }
+    if (act === 'stmt-inv-up') {
+      const id = el.dataset.id, f = (document.getElementById('si-f-' + id) || {}).files, file = f && f[0];
+      if (!file) { await alertBox('Invoice needed', 'Choose your invoice file first.'); return; }
+      if (file.size > 10 * 1024 * 1024) { await alertBox('File too big', 'That file is over 10 MB.'); return; }
+      try { const path = api.demo ? el.dataset.partner + '/' + id + '/demo' : await api.uploadStmtReceipt(`${el.dataset.partner}/${id}/inv-${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`, file);
+        const r = await api.rpc('record_sc_invoice', { p_statement: id, p_path: path });
+        S.msg = r && r.ok ? { kind: 'ok', text: 'Thank you. Union Vault has your invoice and the 14 days for payment now run from today.' } : { kind: 'err', text: 'Could not save the invoice.' };
+      } catch (err) { S.msg = { kind: 'err', text: 'Could not upload the invoice: ' + (err.message || err) }; } render(); return;
+    }
+    if (act === 'stmt-inv-recv') {
+      const id = el.dataset.id, d = ((document.getElementById('si-d-' + id) || {}).value || '').trim();
+      if (!d) { await alertBox('Date needed', 'Enter the date Union Vault received the invoice.'); return; }
+      const r = await api.rpc('admin_mark_sc_invoice_received', { p_statement: id, p_date: d });
+      S.msg = r && r.ok ? { kind: 'ok', text: 'Invoice receipt recorded.' } : { kind: 'err', text: r && r.error === 'bad_date' ? 'That date does not look right.' : 'Could not record it.' }; render(); return;
+    }
     if (act === 'stmt-invoice') { const s = (S._stRows || []).find(x => x.id === el.dataset.id); if (!s) return; const w = window.open('', '_blank'); if (!w) { await alertBox('Invoice', 'Please allow pop-ups to view the invoice.'); return; } w.document.write(invoiceDoc(s, s.partner_name || S.vName, (S._pay && S._pay.uv) || S._uvPay)); w.document.close(); return; }
     if (act === 'stmt-receipt') { e.preventDefault(); try { const u = api.demo ? '#' : await api.receiptUrl(el.dataset.path); if (u !== '#') window.open(u, '_blank', 'noopener'); else await alertBox('Demo', 'No receipt in sample data.'); } catch (err) { await alertBox('Could not open the receipt', err.message || String(err)); } return; }
     if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, 'pdf'); return; }
@@ -1026,13 +1051,21 @@
     if (act === 'su-f') { S.suF = el.dataset.f; const box = document.getElementById('su'); if (box) box.innerHTML = signupsInner(); }
     if (act === 'bk-open') { if (el.tagName !== 'INPUT') e.preventDefault(); S.bkOpen = el.dataset.ref; S.clOpen = el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'bk-cancel') { S.bkOpen = null; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
+    if (act === 'bk-window') {
+      e.preventDefault(); const ap = !!el.dataset.approve;
+      if (!(await confirmBox(ap ? 'Approve this booking?' : 'Withdraw the approval?', ap ? 'It was booked more than 6 months after the couple clicked. Approving it means the Booking Commission counts on the next statement.' : 'The Booking Commission will no longer count unless you approve it again.', 'Confirm'))) return;
+      const r = await api.rpc('admin_set_booking_window', { p_booking: el.dataset.id, p_approve: ap });
+      S.msg = r && r.ok ? { kind: 'ok', text: ap ? 'Approved.' : 'Approval withdrawn.' } : { kind: 'err', text: r && r.error === 'already_on_statement' ? 'That booking is already on an issued statement.' : 'Could not change it.' }; render(); return;
+    }
     if (act === 'bk-save') {
       const fee = Math.round(Number((document.getElementById('bk-fee') || {}).value) * 100), svc = (document.getElementById('bk-svc') || {}).value;
       const dep = ((document.getElementById('bk-dep') || {}).value || '');
       if (!(fee >= 100)) { await alertBox('Booking Fee needed', 'Enter the Booking Fee, ex GST (not including add-ons such as a rehearsal, out-there concept or travel fee).'); return; }
       if (!dep) { await alertBox('Date needed', 'Enter the date the deposit is due.'); return; }
-      const r = await api.rpc('vendor_set_booking', { p_couple_ref: el.dataset.ref, p_service: svc, p_fee_cents: fee, p_deposit_due: dep });
-      if (r && r.error) { await alertBox('Could not save', ({ after_end_date: 'This agreement has ended, so only bookings with a deposit due on or before the end date can be reported.', bad_deposit_date: 'That deposit date does not look right.' })[r.error] || 'Could not save that booking (' + r.error + ').'); return; }
+      const bkd = ((document.getElementById('bk-bkd') || {}).value || '');
+      if (!bkd) { await alertBox('Date needed', 'Enter the date the couple booked with you.'); return; }
+      const r = await api.rpc('vendor_set_booking', { p_couple_ref: el.dataset.ref, p_service: svc, p_fee_cents: fee, p_deposit_due: dep, p_booked: bkd });
+      if (r && r.error) { await alertBox('Could not save', ({ after_end_date: 'This agreement has ended, so only bookings with a deposit due on or before the end date can be reported.', bad_deposit_date: 'That deposit date does not look right.', bad_booked_date: 'The booking date cannot be in the future.', booked_date_required: 'Enter the date the couple booked with you.' })[r.error] || 'Could not save that booking (' + r.error + ').'); return; }
       S.bkOpen = null; render();
     }
     if (act === 'dep-open') { e.preventDefault(); S.depOpen = el.dataset.ref; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
@@ -1070,8 +1103,8 @@
     }
     if (act === 'bk-admin-csv') {
       const rows = S._bkRows || [], cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-      const lines = [['Partner', 'Couple', 'Service', 'Booking Fee ex GST', 'Booking Commission', 'Deposit due', 'Deposit paid', 'Settles in quarter starting', 'Late', 'Status', 'Reported (ISO)', 'Last changed (ISO)'].map(cell).join(',')]
-        .concat(rows.map(b => [b.partner_name, b.couple_ref, SERVICES[b.service] || b.service, (b.vendor_fee_cents / 100).toFixed(2), (b.commission_cents / 100).toFixed(2), b.deposit_due_date || '', b.deposit_paid_date || '', b.settles_quarter || '', b.late ? 'Yes' : 'No', b.status, b.reported_at, b.updated_at].map(cell).join(',')));
+      const lines = [['Partner', 'Couple', 'Service', 'Booking Fee ex GST', 'Booking Commission', 'Deposit due', 'Booked', '6-month window', 'Click used for the window (ISO)', 'Deposit paid', 'Counts in quarter starting', 'Status', 'Reported (ISO)', 'Last changed (ISO)'].map(cell).join(',')]
+        .concat(rows.map(b => [b.partner_name, b.couple_ref, SERVICES[b.service] || b.service, (b.vendor_fee_cents / 100).toFixed(2), (b.commission_cents / 100).toFixed(2), b.deposit_due_date || '', b.booked_date || '', b.outside_window ? (b.window_approved_at ? 'Outside (approved)' : 'Outside') : 'Inside', b.window_click_at || '', b.deposit_paid_date || '', b.settles_quarter || '', b.status, b.reported_at, b.updated_at].map(cell).join(',')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'union-vault-bookings-' + S.bkF + '.csv';
       document.body.appendChild(a); a.click(); a.remove();
       try { await api.rpc('log_export', { p_kind: 'booking_report_csv', p_partner: null, p_rows: rows.length }); } catch (_) { /* logging must never block a download */ }
