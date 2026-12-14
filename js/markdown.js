@@ -66,6 +66,11 @@
         const row = (tag, r) => `<tr>${r.map((c, k) => td(tag, c, k)).join('')}</tr>`;
         return `<div class="mdtable${b.head.length >= 4 ? ' wide' : ''}"><table><thead>${row('th', b.head)}</thead><tbody>${b.rows.map(r => row('td', r)).join('')}</tbody></table></div>`;
       }
+      if (b.t === 'h' && b.level === 1) {
+        // "Title: Party and Party" becomes a centred title block: title small, then each party on its own line with a small "and".
+        const m = b.text.match(/^(.+?):\s*(.+?)\s+and\s+(.+)$/i);
+        if (m) return `<div class="md-title"><span class="k">${inline(m[1])}</span><span class="n">${inline(m[2])}</span><span class="a">and</span><span class="n">${inline(m[3])}</span></div>`;
+      }
       if (b.t === 'h') return `<h${b.level + 1}>${inline(b.text)}</h${b.level + 1}>`;
       if (b.t === 'hr') return '<hr>';
       if (b.t === 'quote') return `<blockquote>${b.lines.map(inline).join('<br>')}</blockquote>`;
