@@ -687,7 +687,7 @@
       ${await adminAgreementView()}
       <div class="eyebrow">Publish a new version</div>
       <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
-      <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Partnership Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
+      <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Affiliate Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
       <div class="field"><label for="pv-file">Upload the agreement (.md file)</label><input type="file" id="pv-file" accept=".md,.markdown,.txt,text/markdown,text/plain"><div class="sub" id="pv-fileinfo" style="margin-top:4px">Choose the file and its text fills the box below. You can still edit it before publishing.</div></div>
       <div class="field"><label for="pv-body">Agreement text</label><textarea id="pv-body" rows="10" placeholder="Or paste the agreement text (Markdown or plain text)"></textarea></div>
       <div class="eyebrow" style="margin-top:6px">Preview (how the partner will see it)</div><div id="pv-preview" class="terms md"><span class="sub">The agreement appears here as you type or upload.</span></div>
