@@ -35,6 +35,7 @@
       },
       signOut: async () => { await sb.auth.signOut(); location.reload(); },
       rpc: async (name, args) => { const { data, error } = await sb.rpc(name, args || {}); if (error) throw error; return data; },
+      sendReady: async (body) => { const { data, error } = await sb.functions.invoke('send-agreement-ready', { body }); if (error) { let m = ''; try { m = (await error.context.json()).error; } catch (_) {} throw new Error(m || error.message); } return data; },
       sendNotice: async (partnerId) => { const { data, error } = await sb.functions.invoke('send-agreement-notice', { body: { partner_id: partnerId } }); if (error) throw error; return data; },
       select: async (table, o) => {
         let q = sb.from(table).select('*');
@@ -596,6 +597,50 @@
     });
   }
   const alertBox = (title, text) => confirmBox(title, esc(text), 'OK', true);
+  // "Notify affiliate" pop-up: editable greeting name and message, then emails the affiliate (admin only). Resolves a message object, or null if cancelled.
+  function notifyAffiliateBox(a) {
+    return new Promise(resolve => {
+      const first = a.contact_first_name || '';
+      const msg = 'Your affiliate agreement with Union Vault is ready for you to review and sign in the vendor portal.\n\nAny questions, just reply to this email.';
+      const o = document.createElement('div');
+      o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:99;padding:16px';
+      o.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--surface,#fff);color:var(--text,inherit);max-width:480px;width:100%;max-height:92vh;overflow:auto;border-radius:14px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)">
+        <h3 style="margin:0 0 4px">Notify affiliate</h3>
+        <div class="sub">${esc(a.partner_name)} · ${esc(a.terms.title)} · version ${esc(a.terms.version)}${a.notified_at ? `<br><b>Already sent ${esc(fmtFull(a.notified_at))}.</b>` : ''}</div>
+        <div class="field nt-edit" style="margin-top:10px"><label for="nt-first">Contact first name</label><input id="nt-first" maxlength="60" value="${esc(first)}" placeholder="Leave blank to say &quot;Hi there,&quot;"></div>
+        <div class="field nt-edit"><label for="nt-msg">Message</label><textarea id="nt-msg" rows="6" maxlength="2000">${esc(msg)}</textarea></div>
+        <div class="sub nt-edit" style="margin-bottom:8px">The email also has the Union Vault logo, a short "What to do" list and an "Open the vendor portal" button. It is sent to the affiliate's contact email (or their sign-in email), with your address as the reply-to.</div>
+        <label class="chk nt-edit"><input type="checkbox" id="nt-cc" checked><span>Send me a copy</span></label>
+        <div id="nt-err" class="sub" style="color:#B45A3C;margin-top:6px"></div>
+        <div id="nt-prev" style="display:none"></div><div id="nt-btns" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" data-x="0">Cancel</button><button class="btn primary" data-x="p">Preview email</button></div></div>`;
+      const done = v => { o.remove(); resolve(v); };
+      const body = extra => ({ partner_id: a.partner_id, first_name: o.querySelector('#nt-first').value.trim(), message: o.querySelector('#nt-msg').value, cc_me: o.querySelector('#nt-cc').checked, ...extra });
+      const fail = err => { o.querySelector('#nt-err').textContent = ({ 'Already signed': 'The affiliate has already signed.', 'No email address for this partner': 'There is no email address on file for this affiliate.', 'Message is empty': 'Write a message first.' })[err.message] || ('Could not do that: ' + (err.message || err)); };
+      const setBtns = (step) => { o.querySelector('#nt-btns').innerHTML = step === 'edit' ? '<button class="btn" data-x="0">Cancel</button><button class="btn primary" data-x="p">Preview email</button>' : '<button class="btn" data-x="b">Back to edit</button><button class="btn primary" data-x="1">Send email</button>'; };
+      o.addEventListener('click', async e => {
+        if (e.target === o) return done(null);
+        const b = e.target.closest('[data-x]'); if (!b) return;
+        const x = b.dataset.x, err = o.querySelector('#nt-err'); err.textContent = '';
+        if (x === '0') return done(null);
+        if (x === 'b') { o.querySelector('#nt-prev').style.display = 'none'; o.querySelectorAll('.nt-edit').forEach(n => n.style.display = ''); setBtns('edit'); return; }
+        const label = b.textContent; b.disabled = true; b.textContent = x === 'p' ? 'Loading…' : 'Sending…';
+        try {
+          if (x === 'p') {
+            const r = await api.sendReady(body({ preview: true }));
+            if (!r || !r.ok) throw new Error('Could not build the preview');
+            const pv = o.querySelector('#nt-prev');
+            pv.innerHTML = '<div class="sub" style="margin:8px 0"><b>To</b> ' + esc(r.to) + (r.cc ? '<br><b>Copy to</b> ' + esc(r.cc) : '') + '<br><b>Subject</b> ' + esc(r.subject) + '</div><iframe sandbox="" style="width:100%;height:420px;border:1px solid var(--border,#ddd);border-radius:10px;background:#fff"></iframe><div class="sub" style="margin-top:6px">This is exactly what will be sent. Nothing has been sent yet.</div>';
+            pv.querySelector('iframe').srcdoc = r.html;
+            pv.style.display = ''; o.querySelectorAll('.nt-edit').forEach(n => n.style.display = 'none'); setBtns('send');
+          } else {
+            const r = await api.sendReady(body({}));
+            done(r && r.ok ? { kind: 'ok', text: 'Email sent to ' + r.to + '. It is recorded below on this agreement.' } : { kind: 'err', text: 'Could not send the email.' });
+          }
+        } catch (er) { b.disabled = false; b.textContent = label; fail(er); }
+      });
+      document.body.appendChild(o); o.querySelector('#nt-first').focus();
+    });
+  }
   async function giveNotice(partnerId) {
     const r = await api.rpc('give_notice', partnerId ? { p_partner: partnerId } : {});
     if (!r || !r.ok) return { kind: 'err', text: ({ already_given: 'Notice has already been given.', not_active: 'The agreement is not active, so notice cannot be given.', admin_only: 'Admin only.' })[r && r.error] || 'Could not record the notice.' };
@@ -672,18 +717,19 @@
     const sig = (who, name, at) => at ? `<div><b>${esc(who)}</b> signed as <b style="font-style:italic">${esc(name || '—')}</b> on ${esc(fmtFull(at))}</div>` : `<div class="sub"><b>${esc(who)}</b> has not signed yet</div>`;
     return `<div class="eyebrow">Agreement with ${esc(a.partner_name)}</div>
       <div class="card"><div class="sub">${esc(t.title)} · version ${esc(t.version)} · status: ${esc(STATUS_LABEL[a.status] || a.status)}${a.started_at ? ' · active since ' + esc(fmtFull(a.started_at)) : ''}${a.end_date ? ' · ends ' + esc(fmtFull(a.end_date)) : ''}</div>
-        <div style="margin-top:8px">${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${a.partner_details ? `<div class="sub" style="margin:2px 0 6px">${esc(a.partner_details.legal_name)} · ABN ${esc(window.UVMarkdown.spaceAbn(a.partner_details.abn))} · ${esc(a.partner_details.address)} · notices to ${esc(a.partner_details.notice_email)}</div>` : ''}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
-        ${dlButtons('agr-dl-admin')}</div>
+        <div style="margin-top:8px">${(a.notifications || []).length ? `<div class="sub" style="margin-bottom:6px"><b>Notified</b> (only you can see this)${a.notifications.map(n => `<div>${esc(fmtFull(n.sent_at))} · to ${esc(n.sent_to)}${n.first_name ? ' (' + esc(n.first_name) + ')' : ''}${n.sent_by ? ' · by ' + esc(n.sent_by) : ''}</div>`).join('')}</div>` : ''}${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${a.partner_details ? `<div class="sub" style="margin:2px 0 6px">${esc(a.partner_details.legal_name)} · ABN ${esc(window.UVMarkdown.spaceAbn(a.partner_details.abn))} · ${esc(a.partner_details.address)} · notices to ${esc(a.partner_details.notice_email)}</div>` : ''}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
+        ${dlButtons('agr-dl-admin')}${a.partner_confirmed_at ? '' : `<button class="btn primary sm" data-act="agr-notify" data-partner="${esc(a.partner_id)}">${a.notified_at ? 'Notify again' : 'Notify affiliate'}</button> <button class="btn sm" data-act="agr-withdraw" data-terms="${esc(a.terms.id)}" data-name="${esc(a.partner_name)}">Withdraw</button>`}</div>
       <div class="terms md">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, a.partner_details))}</div>`;
   }
   // Admin: publish versions and confirm for Union Vault
   const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted', ended: 'Ended' };
   async function adminAgreements() {
     const rows = (await api.rpc('admin_agreements')) || [];
+    const sentMap = {}; ((await api.rpc('admin_notified_terms').catch(() => [])) || []).forEach(n => { sentMap[n.terms_id] = n.last_sent_at; });
     const opts = rows.map(r => `<option value="${esc(r.partner_id)}">${esc(r.name)}</option>`).join('');
     return `<div class="head"><div><h1>Agreements</h1><div class="sub">An agreement is active only when the partner and Union Vault have both confirmed the current version.</div></div></div>
-      <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th>Ends</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td><td>${r.end_date ? esc(fmtDay(r.end_date)) + '<div class="sub">notice by ' + (r.notice_given_by === 'partner' ? 'partner' : 'Union Vault') + '</div>' : '—'}</td>
-        <td style="text-align:right">${r.terms_id ? `<button class="btn sm" data-act="agr-view" data-partner="${esc(r.partner_id)}" style="margin-right:6px">${S.agrView === r.partner_id ? 'Hide' : 'View'}</button>` : ''}${r.terms_id && !r.partner_confirmed_at ? `<button class="btn sm" data-act="agr-withdraw" data-terms="${esc(r.terms_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Withdraw</button>` : ''}${r.status === 'active' && !r.end_date ? `<button class="btn sm" data-act="admin-notice" data-partner="${esc(r.partner_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Give notice</button>` : ''}${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">No partners yet.</td></tr>'}</table></div>
+      <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th>Ends</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}${sentMap[r.terms_id] ? `<div class="sub">Notified ${esc(fmtDay(sentMap[r.terms_id]))}</div>` : ''}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td><td>${r.end_date ? esc(fmtDay(r.end_date)) + '<div class="sub">notice by ' + (r.notice_given_by === 'partner' ? 'partner' : 'Union Vault') + '</div>' : '—'}</td>
+        <td style="text-align:right">${r.terms_id ? `<button class="btn sm" data-act="agr-view" data-partner="${esc(r.partner_id)}" style="margin-right:6px">${S.agrView === r.partner_id ? 'Hide' : 'View'}</button>` : ''}${r.status === 'active' && !r.end_date ? `<button class="btn sm" data-act="admin-notice" data-partner="${esc(r.partner_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Give notice</button>` : ''}${r.terms_id && !r.union_vault_confirmed_at ? `<label class="chk" style="display:inline-flex;margin-right:6px"><input type="checkbox" id="uvchk-${esc(r.partner_id)}"><span style="font-size:12px">Union Vault confirms it has signed</span></label><input id="uvname-${esc(r.partner_id)}" type="text" placeholder="Full name" maxlength="120" style="width:150px;margin-right:6px;font-style:italic"><button class="btn primary sm" data-act="uv-confirm" data-partner="${esc(r.partner_id)}" data-terms="${esc(r.terms_id)}">Confirm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">No partners yet.</td></tr>'}</table></div>
       ${await adminAgreementView()}
       <div class="eyebrow">Publish a new version</div>
       <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
@@ -1017,6 +1063,13 @@
     if (act === 'stmt-receipt') { e.preventDefault(); try { const u = api.demo ? '#' : await api.receiptUrl(el.dataset.path); if (u !== '#') window.open(u, '_blank', 'noopener'); else await alertBox('Demo', 'No receipt in sample data.'); } catch (err) { await alertBox('Could not open the receipt', err.message || String(err)); } return; }
     if (act === 'agr-dl') { e.preventDefault(); if (S._myAgr && S._myAgr.terms) downloadAgreement(S._myAgr, S._myName, 'pdf'); return; }
     if (act === 'agr-dl-admin') { e.preventDefault(); if (S._admAgr && S._admAgr.terms) { const k = await choiceBox('Download a copy', 'Choose a format.', [{ key: 'pdf', label: 'PDF', primary: true }, { key: 'md', label: 'Markdown (.md) file' }]); if (k) await downloadAgreement(S._admAgr, S._admAgr.partner_name, k); } return; }
+    if (act === 'agr-notify') {
+      e.preventDefault();
+      const a = S._admAgr; if (!a || !a.terms) return;
+      const res = await notifyAffiliateBox(a);
+      if (res) { S.msg = res; render(); }
+      return;
+    }
     if (act === 'agr-withdraw') {
       e.preventDefault();
       if (!(await confirmBox('Withdraw this agreement?', 'This removes the agreement for ' + el.dataset.name + ' so you can publish a corrected version. It can only be withdrawn while the partner has not signed. A copy is kept on record.', 'Withdraw'))) return;
