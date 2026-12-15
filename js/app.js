@@ -690,12 +690,14 @@
   }
   const dlButtons = act => `<div style="margin:10px 0 4px"><button class="btn" data-act="${act}">Download a copy</button></div>`;
 
+  // " (23 days left)" for the notice period; days counted from today to the end date, both as calendar dates
+  const daysLeftText = end => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(end || '')), t = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayIso()); if (!m || !t) return ''; const n = Math.round((Date.UTC(+m[1], m[2] - 1, +m[3]) - Date.UTC(+t[1], t[2] - 1, +t[3])) / 864e5); return n > 1 ? ` (${n} days left)` : n === 1 ? ' (1 day left)' : n === 0 ? ' (today)' : ''; };
   async function vendorTerms() {
     const a = await api.rpc('my_agreement');
     const t = a && a.terms; if (!t) return '<div class="head"><h1>Agreement</h1></div><div class="note">No agreement has been published yet.</div>';
     const st = a.status; S._myAgr = a; if (a.partner_confirmed_at) S._det = null; try { const ps = await api.rpc('partner_summary'); S._myName = ps && ps.name; } catch (_) { S._myName = null; }
     const noticeBox = (st === 'active' || st === 'ended') && a.end_date
-      ? `<div class="note" style="margin-top:14px">${a.notice_given_by === 'partner' ? 'You gave' : 'Union Vault gave'} notice on ${esc(fmtFull(a.notice_given_at))}. The agreement ${st === 'ended' ? 'ended' : 'ends'} on <b>${esc(fmtFull(a.end_date))}</b>.${st === 'ended' ? ' Statements and your Click List stay available until the final settlement is paid.' : ' Until then everything carries on as normal.'}</div>`
+      ? `<div class="note" style="margin-top:14px">${a.notice_given_by === 'partner' ? 'You gave' : 'Union Vault gave'} notice on ${esc(fmtFull(a.notice_given_at))}. The agreement ${st === 'ended' ? 'ended' : 'ends'} on <b>${esc(fmtFull(a.end_date))}</b>${st === 'ended' ? '' : daysLeftText(a.end_date)}.${st === 'ended' ? ' Statements and your Click List stay available until the final settlement is paid.' : ' Until then everything carries on as normal.'}</div>`
       : st === 'active' ? `<div class="card" style="margin-top:14px"><button class="btn full" data-act="give-notice">Give notice to end the agreement</button><div class="agr-fine">Either party can end this agreement with 30 days' written notice.</div></div>` : '';
     const banner = st === 'ended' ? '<div class="note" style="margin-top:14px">This agreement has ended.</div>' : st === 'active' ? `<div class="note ok" style="margin-top:14px">Your agreement is <b>active</b> since ${esc(fmtFull(a.started_at))}. You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))} and Union Vault confirmed on ${esc(fmtFull(a.union_vault_confirmed_at))}.</div>`
       : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
@@ -1156,7 +1158,7 @@
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'give-notice') {
-      if (!(await confirmBox('End the agreement?', 'This gives Union Vault 30 days\' written notice that you are ending the agreement. It ends 30 days from today, and we will email you both. This cannot be undone.', 'Yes, give notice'))) return;
+      if (!(await confirmBox('End the agreement?', 'This gives Union Vault 30 days\' written notice that you are ending the agreement. It ends 30 days from today, and will email you both. This cannot be undone.', 'Yes, give notice'))) return;
       S.msg = await giveNotice(null); render();
     }
     if (act === 'admin-notice') {
