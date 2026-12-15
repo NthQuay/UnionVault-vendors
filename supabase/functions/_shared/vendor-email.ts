@@ -25,7 +25,7 @@ export function signinEmail(url: string, email: string): { subject: string; html
   @media (prefers-color-scheme: dark){
     .uv-bg{background:#111114!important}.uv-card{background:#1A1A1F!important;border-color:#34343B!important}
     .uv-ink{color:#EDE6DA!important}.uv-muted{color:#A79E92!important}.uv-rule{border-color:#34343B!important}
-    .uv-pill{color:#D8BE86!important;border-color:#8B7447!important}.uv-note{background:#222228!important;border-color:#34343B!important}
+    .uv-pill{color:#D8BE86!important;background:#2E2A22!important}.uv-note{background:#222228!important;border-color:#34343B!important}
   }
   @media (max-width:480px){.uv-pad{padding-left:22px!important;padding-right:22px!important}}
 </style></head>
@@ -35,9 +35,9 @@ export function signinEmail(url: string, email: string): { subject: string; html
   <table role="presentation" width="560" cellpadding="0" cellspacing="0" class="uv-card" style="width:100%;max-width:560px;background:#FFFFFF;border:1px solid #E8DFCF;border-radius:18px">
     <tr><td align="center" class="uv-pad" style="padding:34px 40px 6px">
       <a href="https://vendors.unionvault.app" style="text-decoration:none">
-        <picture><source srcset="https://unionvault.app/assets/email-logo-white.png" media="(prefers-color-scheme: dark)"><img src="https://unionvault.app/assets/email-logo-black.png" width="84" alt="Union Vault" style="display:block;width:84px;height:auto;border:0;margin:0 auto"></picture>
+        <picture><source srcset="https://unionvault.app/assets/email-logo-white.png" media="(prefers-color-scheme: dark)"><img src="https://unionvault.app/assets/email-logo-black.png" height="76" alt="Union Vault" style="display:block;height:76px;width:auto;border:0;margin:0 auto"></picture>
       </a>
-      <div class="uv-pill" style="display:inline-block;margin-top:10px;font:600 10px Helvetica,Arial,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#8B6E3A;border:1px solid #C4A67A;border-radius:10px;padding:3px 10px">Vendors</div>
+      <div class="uv-pill" style="display:inline-block;margin-top:0;font:700 10px Helvetica,Arial,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#8a6a2c;background:#F1EADD;border-radius:6px;padding:4px 11px">Vendors</div>
     </td></tr>
     <tr><td align="center" class="uv-pad" style="padding:20px 40px 0">
       <h1 class="uv-ink" style="margin:0;font:600 28px Georgia,'Times New Roman',serif;color:#2C2A27">Sign in to your vendor account</h1>
@@ -68,7 +68,7 @@ export function signinEmail(url: string, email: string): { subject: string; html
 }
 
 // ── other vendor emails (same look as the sign-in email) ─────────────────────────────────────────────────────────────
-function shell(title: string, preheader: string, inner: string): string {
+function shell(title: string, preheader: string, inner: string, role: 'Vendors' | 'Admin' = 'Vendors'): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${escH(title)}</title>
@@ -76,7 +76,7 @@ function shell(title: string, preheader: string, inner: string): string {
   @media (prefers-color-scheme: dark){
     .uv-bg{background:#111114!important}.uv-card{background:#1A1A1F!important;border-color:#34343B!important}
     .uv-ink{color:#EDE6DA!important}.uv-muted{color:#A79E92!important}.uv-rule{border-color:#34343B!important}
-    .uv-pill{color:#D8BE86!important;border-color:#8B7447!important}.uv-note{background:#222228!important;border-color:#34343B!important}
+    .uv-pill-admin{color:#16140f!important;background:#ECE7DC!important}.uv-pill{color:#D8BE86!important;background:#2E2A22!important}.uv-note{background:#222228!important;border-color:#34343B!important}
   }
   @media (max-width:480px){.uv-pad{padding-left:22px!important;padding-right:22px!important}}
 </style></head>
@@ -85,8 +85,8 @@ function shell(title: string, preheader: string, inner: string): string {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="uv-bg" style="background:#F4EFE7"><tr><td align="center" style="padding:32px 14px">
   <table role="presentation" width="560" cellpadding="0" cellspacing="0" class="uv-card" style="width:100%;max-width:560px;background:#FFFFFF;border:1px solid #E8DFCF;border-radius:18px">
     <tr><td align="center" class="uv-pad" style="padding:34px 40px 6px">
-      <a href="https://vendors.unionvault.app" style="text-decoration:none"><picture><source srcset="https://unionvault.app/assets/email-logo-white.png" media="(prefers-color-scheme: dark)"><img src="https://unionvault.app/assets/email-logo-black.png" width="84" alt="Union Vault" style="display:block;width:84px;height:auto;border:0;margin:0 auto"></picture></a>
-      <div class="uv-pill" style="display:inline-block;margin-top:10px;font:600 10px Helvetica,Arial,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#8B6E3A;border:1px solid #C4A67A;border-radius:10px;padding:3px 10px">Vendors</div>
+      <a href="https://vendors.unionvault.app" style="text-decoration:none"><picture><source srcset="https://unionvault.app/assets/email-logo-white.png" media="(prefers-color-scheme: dark)"><img src="https://unionvault.app/assets/email-logo-black.png" height="76" alt="Union Vault" style="display:block;height:76px;width:auto;border:0;margin:0 auto"></picture></a>
+      <div class="${role === 'Admin' ? 'uv-pill-admin' : 'uv-pill'}" style="display:inline-block;margin-top:0;font:700 10px Helvetica,Arial,sans-serif;letter-spacing:.2em;text-transform:uppercase;${role === 'Admin' ? 'color:#ffffff;background:#2a2620' : 'color:#8a6a2c;background:#F1EADD'};border-radius:6px;padding:4px 11px">${role}</div>
     </td></tr>
     ${inner}
     <tr><td class="uv-pad" style="padding:18px 40px 0"><hr class="uv-rule" style="border:none;border-top:1px solid #E8DFCF;margin:0"></td></tr>
@@ -128,7 +128,7 @@ export function adminAlertEmail(o: { name: string; business: string; email: stri
   const row = (k: string, v: string) => `<tr><td class="uv-muted" style="padding:4px 12px 4px 0;font:13px Helvetica,Arial,sans-serif;color:#8E8576;vertical-align:top">${k}</td><td class="uv-ink" style="padding:4px 0;font:14px/1.5 Helvetica,Arial,sans-serif;color:#2C2A27">${v}</td></tr>`
   const html = shell('New vendor request', `${o.business} has asked for vendor access.`,
     h1('New vendor request') + `<tr><td class="uv-pad" style="padding:14px 40px 0"><table role="presentation" cellpadding="0" cellspacing="0">${row('Business', '<b>' + escH(o.business) + '</b>')}${row('Name', escH(o.name))}${row('Email', escH(o.email))}${row('Phone', escH(o.phone))}${row('Website', escH(o.website || '—'))}${row('Wants', escH(wants))}${row('About', escH(o.about).replace(/\n/g, '<br>'))}</table></td></tr>` +
-    btn('https://vendors.unionvault.app', 'Review in the portal'))
+    btn('https://vendors.unionvault.app', 'Review in the portal'), 'Admin')
   const text = `New vendor request\n\nBusiness: ${o.business}\nName: ${o.name}\nEmail: ${o.email}\nPhone: ${o.phone}\nWebsite: ${o.website || '-'}\nWants: ${wants}\nAbout: ${o.about}\n\nReview: https://vendors.unionvault.app`
   return { subject: `New vendor request: ${o.business}`, html, text }
 }
