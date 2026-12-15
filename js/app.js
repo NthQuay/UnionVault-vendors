@@ -64,11 +64,26 @@
   // than a new table, since this is a single bespoke arrangement, not a general program yet.
   const REFERRAL_PARTNERS = [{ id: 'storyline', name: 'Storyline Ceremonies', agreed: true }, { id: 'jordanleef', name: 'Jordan Leef Photography', agreed: false }];
   const initials = n => String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || 'UV';
-  const shell = (tabs, body) => `${api.demo ? '<div class="demo">Sample data for design review</div>' : ''}
-    <div class="top"><div class="brand">UnionVault<span class="pill">${S.role === 'admin' ? 'Admin' : 'Vendors'}</span></div>
-    <div class="tabs">${tabs.map(([k, l]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+  // Navigation: pages are grouped into a few sections. Phone = bottom bar of sections + a small row of pages
+  // for the open section; desktop = left sidebar. Pages keep their own keys (S.tab), so nothing else changes.
+  const NAV_ICON = { home: '<path d="M3 11l9-8 9 8v10H3z"/>', people: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6"/>', money: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10h5a2 2 0 010 4H9"/>', agree: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/>', dir: '<path d="M4 6h16M4 12h16M4 18h10"/>', sys: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>', list: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15l5-5 5 5 3-3 5 5"/>', ref: '<path d="M5 12l5 5L20 6"/>' };
+  const NAV_GROUPS = {
+    admin: [['home', 'Home', ['overview']], ['people', 'People', ['users', 'requests']], ['money', 'Money', ['ledger', 'payouts', 'statements', 'bookings']], ['agree', 'Agreements', ['agreements']], ['dir', 'Directory', ['order']], ['sys', 'System', ['audit', 'export']]],
+    vendor: [['home', 'Home', ['overview']], ['list', 'Listing', ['listing']], ['ref', 'Referrals', ['signups', 'clicks']], ['money', 'Money', ['statements']], ['agree', 'Agreement', ['agreement']]]
+  };
+  const navGroups = tabs => { const lab = Object.fromEntries(tabs); return (NAV_GROUPS[S.role] || []).map(([k, l, pages]) => ({ k, l, pages: pages.filter(p => p in lab).map(p => [p, lab[p]]) })).filter(g => g.pages.length); };
+  const shell = (tabs, body) => {
+    const groups = navGroups(tabs), cur = groups.find(g => g.pages.some(p => p[0] === S.tab)) || groups[0] || { pages: [] };
+    const badge = g => (g.k === 'people' && S.nReq) ? `<span class="bd">${S.nReq}</span>` : '';
+    const role = S.role === 'admin' ? 'admin' : 'vendor';
+    return `${api.demo ? '<div class="demo">Sample data for design review</div>' : ''}
+    <div class="hd"><div class="top rl ${role}"><div class="brand">UnionVault<span class="rl2">${role === 'admin' ? 'Admin' : 'Vendors'}</span></div>
     <div class="who"><span class="em">${esc(S.user && S.user.email)}</span><span class="av">${esc(S.avatar || '')}</span><a href="#" data-act="signout">Sign out</a></div></div>
-    <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}${['overview', 'agreement'].includes(S.tab) ? `<div class="sub" style="margin-top:30px;font-size:12px"><a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a></div>` : ''}</div>`;
+    ${cur.pages.length > 1 ? `<div class="subnav rl ${role}">${cur.pages.map(([k, l]) => `<button class="ptab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>` : ''}</div>
+    <div class="lay rl ${role}"><nav class="side">${groups.map(g => `<div class="sg">${g.l}</div>${g.pages.map(([k, l]) => `<button class="si${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}`).join('')}</nav>
+    <div class="wrap">${S.msg ? `<div class="note ${S.msg.kind || ''}">${esc(S.msg.text)}</div>` : ''}${body}${['overview', 'agreement'].includes(S.tab) ? `<div class="sub" style="margin-top:30px;font-size:12px"><a href="terms.html" target="_blank" rel="noopener">Vendor Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Vendor Privacy Notice</a></div>` : ''}</div></div>
+    <nav class="bn rl ${role}">${groups.map(g => `<button class="bi${g === cur ? ' on' : ''}" data-act="tab" data-tab="${g.pages[0][0]}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[g.k] || ''}</svg>${g.l}${badge(g)}</button>`).join('')}</nav>`;
+  };
   const stat = (icon, l, n, s, col) => `<div class="stat"${col ? ` style="--c:${col}"` : ''}><div class="ic">${icon}</div><div class="l">${l}</div><div class="n">${n}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
 
   // ── login ──
@@ -940,7 +955,7 @@
   async function render() {
     try {
       let tabs, body;
-      if (S.role === 'admin') { const nReq = ((await api.rpc('admin_vendor_requests')) || []).filter(r => r.status === 'pending').length;
+      if (S.role === 'admin') { const nReq = ((await api.rpc('admin_vendor_requests')) || []).filter(r => r.status === 'pending').length; S.nReq = nReq;
         tabs = [['overview', 'Overview'], ['users', 'Users'], ['requests', 'Requests' + (nReq ? ' (' + nReq + ')' : '')], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['bookings', 'Bookings'], ['order', 'Directory order'], ['agreements', 'Agreements'], ['audit', 'Audit'], ['export', 'Export']]; if (!['payouts', 'statements', 'bookings', 'order', 'requests', 'ledger', 'users', 'export', 'agreements', 'audit'].includes(S.tab)) S.tab = 'overview';
         body = S.tab === 'payouts' ? await adminPayouts() : S.tab === 'statements' ? await adminStatements() : S.tab === 'bookings' ? await adminBookings() : S.tab === 'order' ? await adminOrder() : S.tab === 'agreements' ? await adminAgreements() : S.tab === 'audit' ? await adminAudit() : S.tab === 'users' ? await adminUsers() : S.tab === 'requests' ? await adminRequests() : S.tab === 'ledger' ? await adminLedger() : S.tab === 'export' ? await adminExport() : await adminOverview(); }
       else if (S.role === 'vendor') {
@@ -953,10 +968,11 @@
         if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = 'overview';
         body = S.tab === 'listing' ? await vendorProfile() : S.tab === 'signups' ? await vendorSignups() : S.tab === 'clicks' ? await vendorClicks() : S.tab === 'statements' ? await vendorStatements() : S.tab === 'agreement' ? await vendorTerms() : await vendorOverview();
       } else { tabs = []; body = '<div class="note">Your account isn’t linked to a vendor listing yet. Please contact <a href="mailto:support@unionvault.app">support@unionvault.app</a>.</div>'; }
-      { // keep the horizontal tab menu where it was (the whole page is redrawn on every selection), and bring the chosen tab into view
-        const tb = document.querySelector('.tabs'), keep = tb ? tb.scrollLeft : 0;
+      { // keep the page row and sidebar where they were, and bring the chosen page into view
+        const q = sel => document.querySelector(sel), sb = q('.subnav'), sd = q('.side'), kx = sb ? sb.scrollLeft : 0, ky = sd ? sd.scrollTop : 0;
         app.innerHTML = shell(tabs, body);
-        const nt = document.querySelector('.tabs'); if (nt) { nt.scrollLeft = keep; const on = nt.querySelector('.tab.on'); if (on && (on.offsetLeft < nt.scrollLeft || on.offsetLeft + on.offsetWidth > nt.scrollLeft + nt.clientWidth)) nt.scrollLeft = on.offsetLeft - (nt.clientWidth - on.offsetWidth) / 2; }
+        const nb = q('.subnav'), ns = q('.side'); if (ns) ns.scrollTop = ky;
+        if (nb) { nb.scrollLeft = kx; const on = nb.querySelector('.ptab.on'); if (on && (on.offsetLeft < nb.scrollLeft || on.offsetLeft + on.offsetWidth > nb.scrollLeft + nb.clientWidth)) nb.scrollLeft = on.offsetLeft - (nb.clientWidth - on.offsetWidth) / 2; }
       }
       { const v = document.getElementById('ver'); if (v) v.style.display = S.tab === 'overview' ? '' : 'none'; } // version label: Overview page only
       if (S.tab === 'listing' && S.role === 'vendor') refreshPreview();
