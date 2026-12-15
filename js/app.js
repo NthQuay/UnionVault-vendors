@@ -688,7 +688,6 @@
       document.body.appendChild(o); const f = o.querySelector('[data-pick]'); if (f) f.focus();
     });
   }
-  const dlButtons = act => `<div style="margin:10px 0 4px"><button class="btn" data-act="${act}">Download a copy</button></div>`;
 
   // " (23 days left)" for the notice period; days counted from today to the end date, both as calendar dates
   const daysLeftText = end => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(end || '')), t = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayIso()); if (!m || !t) return ''; const n = Math.round((Date.UTC(+m[1], m[2] - 1, +m[3]) - Date.UTC(+t[1], t[2] - 1, +t[3])) / 864e5); return n > 1 ? ` (${n} days left)` : n === 1 ? ' (1 day left)' : n === 0 ? ' (today)' : ''; };
@@ -698,20 +697,26 @@
     const st = a.status; S._myAgr = a; if (a.partner_confirmed_at) S._det = null; try { const ps = await api.rpc('partner_summary'); S._myName = ps && ps.name; } catch (_) { S._myName = null; }
     const noticeBox = (st === 'active' || st === 'ended') && a.end_date
       ? `<div class="note" style="margin-top:14px">${a.notice_given_by === 'partner' ? 'You gave' : 'Union Vault gave'} notice on ${esc(fmtFull(a.notice_given_at))}. The agreement ${st === 'ended' ? 'ended' : 'ends'} on <b>${esc(fmtFull(a.end_date))}</b>${st === 'ended' ? '' : daysLeftText(a.end_date)}.${st === 'ended' ? ' Statements and your Click List stay available until the final settlement is paid.' : ' Until then everything carries on as normal.'}</div>`
-      : st === 'active' ? `<div class="card" style="margin-top:14px"><button class="btn full" data-act="give-notice">Give notice to end the agreement</button><div class="agr-fine">Either party can end this agreement with 30 days' written notice.</div></div>` : '';
-    const banner = st === 'ended' ? '<div class="note" style="margin-top:14px">This agreement has ended.</div>' : st === 'active' ? `<div class="note ok" style="margin-top:14px">Your agreement is <b>active</b> since ${esc(fmtFull(a.started_at))}. You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))} and Union Vault confirmed on ${esc(fmtFull(a.union_vault_confirmed_at))}.</div>`
-      : st === 'partner_confirmed' ? `<div class="note" style="margin-top:14px">You signed${a.partner_signed_name ? ' as <b>' + esc(a.partner_signed_name) + '</b>' : ''} on ${esc(fmtFull(a.partner_confirmed_at))}. Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.</div>`
-      : st === 'union_vault_confirmed' ? '<div class="note" style="margin-top:14px">Union Vault has confirmed this version. Please confirm below to activate it.</div>'
-      : '<div class="note" style="margin-top:14px">This agreement is not active yet. Payouts and your Click List start once you and Union Vault have both confirmed it.</div>';
+      : '';
+    const canEnd = st === 'active' && !a.end_date;
+    const VSTATUS = { active: ['Active', 'ok'], ended: ['Ended', ''], partner_confirmed: ['Waiting for Union Vault', 'warn'], union_vault_confirmed: ['Waiting for you', 'warn'], not_accepted: ['Not yet accepted', 'warn'] };
+    const [vLabel, vTone] = VSTATUS[st] || [STATUS_LABEL[st] || st, ''];
+    const vsig = (who, name, at) => `<div class="sg-row"><span class="sg-ic${at ? ' y' : ''}">${at ? '✓' : ''}</span><b>${who}</b><span class="sg-s">${at ? 'Signed ' + esc(fmtFull(at)) + (name ? ' as <i>' + esc(name) + '</i>' : '') : 'Not signed yet'}</span></div>`;
+    const vnote = st === 'ended' ? 'This agreement has ended.' : st === 'partner_confirmed' ? 'Waiting for Union Vault to confirm. Payouts start once both of us have confirmed.' : st === 'union_vault_confirmed' ? 'Union Vault has confirmed this version. Please sign below to activate it.' : st === 'not_accepted' ? 'Payouts and your Click List start once you and Union Vault have both signed.' : '';
+    const summary = `<div class="card agr-sum"><div class="agr-t">${esc(t.title)}</div>
+      <div class="agr-kv"><span class="k">Version</span><span>${esc(t.version)}</span><span class="k">Status</span><span><span class="stag${vTone ? ' ' + vTone : ''}">${esc(vLabel)}</span></span>${a.started_at ? '<span class="k">Active since</span><span>' + esc(fmtFull(a.started_at)) + '</span>' : ''}${a.end_date ? '<span class="k">Ends</span><span>' + esc(fmtFull(a.end_date)) + '</span>' : ''}</div>
+      <div style="margin-top:6px">${vsig('You', a.partner_signed_name, a.partner_confirmed_at)}${vsig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
+      ${vnote ? `<div class="sub" style="margin-top:8px">${vnote}</div>` : ''}${a.partner_confirmed_at ? '' : '<button class="agr-jump" data-act="agr-jump" data-target="vsign">Go to signing ↓</button>'}</div>`;
     const needsDet = !a.partner_confirmed_at && window.UVMarkdown.hasTags(t.body_md), D = S._det || {};
     const detForm = needsDet ? `<div class="card" style="margin-top:14px"><div class="eyebrow">Your details for this agreement</div><div class="sub" style="margin-bottom:10px">These are added to the agreement above and kept with your signature. They cannot be changed after you sign.</div>
       <div class="row"><div class="field"><label for="ag-ln">Legal name (individual or company)</label><input id="ag-ln" maxlength="200" autocomplete="organization" value="${esc(D.legal_name || '')}"></div><div class="field"><label for="ag-abn">ABN</label><input id="ag-abn" inputmode="numeric" maxlength="14" placeholder="11 digits" value="${esc(D.abn || '')}"></div></div>
       <div class="row"><div class="field"><label for="ag-addr">Address</label><input id="ag-addr" maxlength="300" autocomplete="street-address" value="${esc(D.address || '')}"></div><div class="field"><label for="ag-em">Email for notices and statements</label><input id="ag-em" type="email" maxlength="200" autocomplete="email" value="${esc(D.notice_email || '')}"></div></div>
       <div class="sub" id="ag-err" style="color:var(--red)"></div></div>` : '';
-    const form = a.partner_confirmed_at ? '' : detForm + `<div class="card" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
+    const form = a.partner_confirmed_at ? '' : detForm + `<div class="card" id="vsign" style="margin-top:14px"><label class="chk"><input type="checkbox" id="agree-chk"><span><b>By checking this box, I agree to the terms of this agreement</b><small>Version ${esc(t.version)}. Your agreement is recorded with your typed name, the date, time and device.</small></span></label>
       <label class="sub" style="display:block;margin-top:12px">Sign by typing your full name<br><input id="agree-name" type="text" autocomplete="name" placeholder="Your full name" maxlength="120" style="width:min(340px,100%);font-style:italic"></label>
-      <div style="margin-top:10px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled>Agree</button></div></div>`;
-    return `<div class="head"><div><h1>${esc(t.title)}</h1><div class="sub">Version ${esc(t.version)} · effective ${esc(String(t.effective_from).slice(0, 10))}</div></div></div><div class="terms md" id="agr-body">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, needsDet ? D : a.partner_details))}</div>${dlButtons('agr-dl')}${banner}${noticeBox}${form}`;
+      <div style="margin-top:10px;display:flex;gap:8px"><button class="btn primary" id="agree-btn" data-act="accept" data-id="${esc(t.id)}" disabled style="flex:1">Agree</button><button class="btn" data-act="agr-dl" style="flex:1">Download a copy</button></div></div>`;
+    const dlCard = a.partner_confirmed_at ? `<div class="card" style="margin-top:14px"><button class="btn full" data-act="agr-dl">Download a copy</button>${canEnd ? `<button class="btn full" style="margin-top:8px" data-act="give-notice">Give notice to end the agreement</button><div class="agr-fine">Either party can end this agreement with 30 days' written notice.</div>` : ''}</div>` : '';
+    return `<div class="eyebrow">Your agreement</div>${summary}<div class="terms md" id="agr-body">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, needsDet ? D : a.partner_details))}</div>${form}${dlCard}${noticeBox}`;
   }
   const AUDIT_LABEL = { 'agreement.published': 'Agreement version published', 'agreement.partner_confirmed': 'Partner confirmed the agreement', 'agreement.union_vault_confirmed': 'Union Vault confirmed the agreement', 'agreement.notice_given': 'Notice to end the agreement given', 'statement.issued': 'Statement issued', 'statement.paid': 'Statement payment recorded',
     'partner.created': 'Partner added', 'partner.terms_changed': 'Rate or terms changed', 'payout.created': 'Payout created', 'payout.paid': 'Payout marked paid', 'payout.cancelled': 'Payout cancelled',
@@ -1154,7 +1159,7 @@
     if (act === 'user-back') { e.preventDefault(); S.userDetail = null; render(); }
     if (act === 'user-search') { S.userQuery = (document.getElementById('uq') || {}).value || ''; render(); }
     if (act === 'user-clear') { S.userQuery = ''; S.userStatusFilter = ''; S.userPlanFilter = ''; S.userCouponFilter = ''; render(); }
-    if (act === 'agr-jump') { e.preventDefault(); const x = document.getElementById('agr-actions'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (act === 'agr-jump') { e.preventDefault(); const x = document.getElementById(el.dataset.target || 'agr-actions'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'give-notice') {
