@@ -268,3 +268,6 @@ button.chip{cursor:pointer;color:var(--ink);font:inherit;font-size:12px}button.c
 .lgsel{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--ink);font:600 14px 'Inter',sans-serif;margin-bottom:6px}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .stag.warn{background:#2e2a22;color:#d8be86}:root:not([data-theme=light]) .stag.ok{background:#1f2d25;color:#7bc49a}}
 :root[data-theme=dark] .stag.warn{background:#2e2a22;color:#d8be86}:root[data-theme=dark] .stag.ok{background:#1f2d25;color:#7bc49a}
+
+.agr-fine{margin-top:8px;text-align:center;color:var(--muted);white-space:nowrap;font-size:min(12px,calc((100vw - 64px) / 34))}
+.btn.full{width:100%;box-sizing:border-box;text-align:center}
