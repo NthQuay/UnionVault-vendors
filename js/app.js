@@ -740,14 +740,26 @@
   }
   // Admin: publish versions and confirm for Union Vault
   const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted', ended: 'Ended' };
+  // Pre-typed values for the New agreement form: version label = partner initials + "xUV" + year-month (a number is added if it is taken).
+  let AGR_USED = [];
+  const agrSuggest = name => {
+    const ini = String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+    const base = (ini ? ini + 'xUV' : 'UV') + '-' + todayIso().slice(0, 7), used = AGR_USED.map(x => String(x).toLowerCase());
+    let v = base, n = 2; while (used.includes(v.toLowerCase())) v = base + '-' + n++;
+    return { v, base };
+  };
+  const agrWhy = name => { const g = agrSuggest(name); return g.v !== g.base ? '“' + g.base + '” is already used, so this adds a number.' : 'Partner initials + month.'; };
   async function adminAgreements() {
     const rows = (await api.rpc('admin_agreements')) || [];
     const sentMap = {}; ((await api.rpc('admin_notified_terms').catch(() => [])) || []).forEach(n => { sentMap[n.terms_id] = n.last_sent_at; });
     const opts = rows.map(r => `<option value="${esc(r.partner_id)}">${esc(r.name)}</option>`).join('');
+    AGR_USED = rows.map(r => r.version).filter(Boolean);
     const dr = S.agrDraft || {};
+    const pName = (rows.find(r => r.partner_id === dr.partner) || {}).name || '';
+    const verVal = dr.ver != null && dr.ver !== '' ? dr.ver : agrSuggest(pName).v;
     if (S.agrNew) return `<div class="head"><div><a href="#" data-act="agr-new-close">← Back to agreements</a><h1 style="margin-top:6px">New agreement</h1><div class="sub">Upload or paste the agreement, then publish it for a partner (or as the standard for everyone).</div></div></div>
-      <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts.replace('value="' + esc(dr.partner || '') + '"', 'value="' + esc(dr.partner || '') + '" selected')}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline" value="${esc(dr.ver || '')}"></div></div>
-      <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="${esc(dr.title || 'Affiliate Agreement')}"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date" value="${esc(dr.date || '')}"></div></div>
+      <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts.replace('value="' + esc(dr.partner || '') + '"', 'value="' + esc(dr.partner || '') + '" selected')}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline" value="${esc(verVal)}"${dr.ver ? ' data-touched="1"' : ''}><div class="auto"><span class="tag">auto</span><span id="pv-verwhy">${dr.ver ? 'Your own label.' : esc(agrWhy(pName))}</span><button type="button" class="lk" data-act="pv-ver-reset" id="pv-vreset" style="${dr.ver ? '' : 'display:none'}">Use the suggestion again</button></div></div></div>
+      <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="${esc(dr.title || 'Affiliate Agreement')}"><div class="auto"><span class="tag">auto</span><span id="pv-titlewhy">Or from your file’s heading.</span></div></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date" value="${esc(dr.date || todayIso())}"><div class="auto"><span class="tag">auto</span><span>Today.</span><button type="button" class="chip" data-act="pv-date" data-d="0">Today</button><button type="button" class="chip" data-act="pv-date" data-d="1">1st of next month</button></div></div></div>
       <div class="field"><label for="pv-file">Upload the agreement (.md file)</label><input type="file" id="pv-file" accept=".md,.markdown,.txt,text/markdown,text/plain"><div class="sub" id="pv-fileinfo" style="margin-top:4px">Choose the file and its text fills the box below. You can still edit it before publishing.</div></div>
       <div class="field"><label for="pv-body">Agreement text</label><textarea id="pv-body" rows="10" placeholder="Or paste the agreement text (Markdown or plain text)">${esc(dr.body || '')}</textarea></div>
       <div class="eyebrow" style="margin-top:6px">Preview (how the partner will see it)</div><div id="pv-preview" class="terms md">${dr.body ? window.UVMarkdown.render(dr.body) : '<span class="sub">The agreement appears here as you type or upload.</span>'}</div>
@@ -1102,6 +1114,8 @@
         S.agrView = null;
       } catch (err) { S.msg = { kind: 'err', text: err.message || String(err) }; } render(); return;
     }
+    if (act === 'pv-date') { e.preventDefault(); const di = document.getElementById('pv-date'); if (di) { const n = new Date(); di.value = el.dataset.d === '1' ? (n.getMonth() === 11 ? (n.getFullYear() + 1) + '-01' : n.getFullYear() + '-' + String(n.getMonth() + 2).padStart(2, '0')) + '-01' : todayIso(); } return; }
+    if (act === 'pv-ver-reset') { e.preventDefault(); const vi = document.getElementById('pv-ver'), pf = document.getElementById('pv-for'); if (vi) { const nm = pf && pf.value ? (pf.options[pf.selectedIndex].text) : ''; vi.value = agrSuggest(nm).v; delete vi.dataset.touched; const w = document.getElementById('pv-verwhy'); if (w) w.textContent = agrWhy(nm); el.style.display = 'none'; } return; }
     if (act === 'agr-new') { e.preventDefault(); S.agrNew = true; S.agrView = null; S.msg = null; render(); window.scrollTo(0, 0); return; }
     if (act === 'agr-new-close') { e.preventDefault(); S.agrNew = false; S.agrDraft = null; S.msg = null; render(); return; }
     if (act === 'agr-view') { S.agrView = S.agrView === el.dataset.partner ? null : el.dataset.partner; render(); return; }
@@ -1266,6 +1280,8 @@
   const readDet = () => { const v = id => ((document.getElementById(id) || {}).value || '').trim(); return document.getElementById('ag-ln') ? { legal_name: v('ag-ln'), abn: v('ag-abn'), address: v('ag-addr'), notice_email: v('ag-em') } : null; };
   const detProblem = d => !d ? '' : d.legal_name.length < 2 ? 'Enter your legal name.' : !window.UVMarkdown.abnValid(d.abn) ? 'Enter a valid 11-digit ABN.' : d.address.length < 6 ? 'Enter your address.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.notice_email) ? 'Enter a valid email address.' : '';
   const detailsOk = () => !document.getElementById('ag-ln') || !detProblem(readDet());
+  app.addEventListener('change', e => { if (e.target && e.target.id === 'pv-for') { const vi = document.getElementById('pv-ver'); if (vi && !vi.dataset.touched) { const nm = e.target.value ? e.target.options[e.target.selectedIndex].text : ''; vi.value = agrSuggest(nm).v; const w = document.getElementById('pv-verwhy'); if (w) w.textContent = agrWhy(nm); } } });
+  app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-ver') { e.target.dataset.touched = '1'; const w = document.getElementById('pv-verwhy'), r = document.getElementById('pv-vreset'); if (w) w.textContent = 'Your own label.'; if (r) r.style.display = ''; } if (e.target && e.target.id === 'pv-title') e.target.dataset.touched = '1'; });
   app.addEventListener('change', async e => {
     const f = e.target && e.target.id === 'pv-file' && e.target.files && e.target.files[0]; if (!f) return;
     const info = document.getElementById('pv-fileinfo'), body = document.getElementById('pv-body'), title = document.getElementById('pv-title');
@@ -1275,7 +1291,7 @@
     let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer()).replace(/^\uFEFF/, ''); } catch (_) { if (info) info.textContent = 'That file is not UTF-8 text. In your editor choose Save as, encoding UTF-8, then try again.'; e.target.value = ''; return; }
     if (!text.trim()) { if (info) info.textContent = 'That file is empty.'; return; }
     if (body) { body.value = text; const pr = document.getElementById('pv-preview'); if (pr) pr.innerHTML = window.UVMarkdown.render(text); }
-    const h = text.match(/^#\s+(.+)$/m); if (title && !title.value && h) title.value = h[1].trim().slice(0, 200);
+    const h = text.match(/^#\s+(.+)$/m); if (title && h && (!title.value || !title.dataset.touched)) { title.value = h[1].split(':')[0].trim().slice(0, 120); const tw = document.getElementById('pv-titlewhy'); if (tw) tw.textContent = 'Taken from the file’s heading.'; }
     const unk = window.UVMarkdown.unknownTags(text), nTags = (text.match(/\{\{\s*vendor_[a-z_]+\s*\}\}/gi) || []).length;
     if (info) info.textContent = 'Loaded ' + f.name + ' (' + text.length.toLocaleString('en-AU') + ' characters).' + (nTags ? ' ' + nTags + ' placeholder' + (nTags === 1 ? '' : 's') + ' will be filled in by the vendor when they sign.' : '') + (unk.length ? ' WARNING: these tags are not recognised and will show as written: ' + unk.join(', ') + '.' : '') + ' Check it below, then publish.';
   });
