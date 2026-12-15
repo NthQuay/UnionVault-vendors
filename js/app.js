@@ -744,18 +744,20 @@
     const rows = (await api.rpc('admin_agreements')) || [];
     const sentMap = {}; ((await api.rpc('admin_notified_terms').catch(() => [])) || []).forEach(n => { sentMap[n.terms_id] = n.last_sent_at; });
     const opts = rows.map(r => `<option value="${esc(r.partner_id)}">${esc(r.name)}</option>`).join('');
-    return `<div class="head"><div><h1>Agreements</h1><div class="sub">An agreement is active only when the partner and Union Vault have both confirmed the current version.</div></div></div>
+    const dr = S.agrDraft || {};
+    if (S.agrNew) return `<div class="head"><div><a href="#" data-act="agr-new-close">← Back to agreements</a><h1 style="margin-top:6px">New agreement</h1><div class="sub">Upload or paste the agreement, then publish it for a partner (or as the standard for everyone).</div></div></div>
+      <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts.replace('value="' + esc(dr.partner || '') + '"', 'value="' + esc(dr.partner || '') + '" selected')}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline" value="${esc(dr.ver || '')}"></div></div>
+      <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="${esc(dr.title || 'Affiliate Agreement')}"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date" value="${esc(dr.date || '')}"></div></div>
+      <div class="field"><label for="pv-file">Upload the agreement (.md file)</label><input type="file" id="pv-file" accept=".md,.markdown,.txt,text/markdown,text/plain"><div class="sub" id="pv-fileinfo" style="margin-top:4px">Choose the file and its text fills the box below. You can still edit it before publishing.</div></div>
+      <div class="field"><label for="pv-body">Agreement text</label><textarea id="pv-body" rows="10" placeholder="Or paste the agreement text (Markdown or plain text)">${esc(dr.body || '')}</textarea></div>
+      <div class="eyebrow" style="margin-top:6px">Preview (how the partner will see it)</div><div id="pv-preview" class="terms md">${dr.body ? window.UVMarkdown.render(dr.body) : '<span class="sub">The agreement appears here as you type or upload.</span>'}</div>
+      <div class="sub" style="margin:6px 0 10px">Publishing a new version means partners must confirm it again, and payouts stay blocked until both sides have.</div>
+      <button class="btn primary" data-act="publish-agreement">Publish version</button></div>`;
+    return `<div class="head"><div><h1>Agreements</h1><div class="sub">An agreement is active only when the partner and Union Vault have both confirmed the current version.</div></div><button class="btn primary" data-act="agr-new">New agreement</button></div>
       <div class="tablewrap"><table><tr><th>Partner</th><th>Version</th><th>Status</th><th>Partner</th><th>Union Vault</th><th>Active since</th><th>Ends</th><th></th></tr>${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.version || '—')}</td><td>${esc(STATUS_LABEL[r.status] || r.status)}${sentMap[r.terms_id] ? `<div class="sub">Notified ${esc(fmtDay(sentMap[r.terms_id]))}</div>` : ''}</td><td>${r.partner_confirmed_at ? esc(fmtDay(r.partner_confirmed_at)) : '—'}</td><td>${r.union_vault_confirmed_at ? esc(fmtDay(r.union_vault_confirmed_at)) : '—'}</td><td>${r.started_at ? esc(fmtDay(r.started_at)) : '—'}</td><td>${r.end_date ? esc(fmtDay(r.end_date)) + '<div class="sub">notice by ' + (r.notice_given_by === 'partner' ? 'partner' : 'Union Vault') + '</div>' : '—'}</td>
         <td style="text-align:right">${r.terms_id ? `<button class="btn sm" data-act="agr-view" data-partner="${esc(r.partner_id)}" style="margin-right:6px">${S.agrView === r.partner_id ? 'Hide' : 'View'}</button>` : ''}${r.status === 'active' && !r.end_date ? `<button class="btn sm" data-act="admin-notice" data-partner="${esc(r.partner_id)}" data-name="${esc(r.name)}" style="margin-right:6px">Give notice</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">No partners yet.</td></tr>'}</table></div>
       ${await adminAgreementView()}
-      <div class="eyebrow">Publish a new version</div>
-      <div class="card"><div class="row"><div class="field"><label for="pv-for">For</label><select id="pv-for"><option value="">Standard (every partner)</option>${opts}</select></div><div class="field"><label for="pv-ver">Version label</label><input id="pv-ver" maxlength="40" placeholder="e.g. 2026-12-storyline"></div></div>
-      <div class="row"><div class="field"><label for="pv-title">Title</label><input id="pv-title" maxlength="120" value="Affiliate Agreement"></div><div class="field"><label for="pv-date">Effective from</label><input id="pv-date" type="date"></div></div>
-      <div class="field"><label for="pv-file">Upload the agreement (.md file)</label><input type="file" id="pv-file" accept=".md,.markdown,.txt,text/markdown,text/plain"><div class="sub" id="pv-fileinfo" style="margin-top:4px">Choose the file and its text fills the box below. You can still edit it before publishing.</div></div>
-      <div class="field"><label for="pv-body">Agreement text</label><textarea id="pv-body" rows="10" placeholder="Or paste the agreement text (Markdown or plain text)"></textarea></div>
-      <div class="eyebrow" style="margin-top:6px">Preview (how the partner will see it)</div><div id="pv-preview" class="terms md"><span class="sub">The agreement appears here as you type or upload.</span></div>
-      <div class="sub" style="margin:6px 0 10px">Publishing a new version means partners must confirm it again, and payouts stay blocked until both sides have.</div>
-      <button class="btn primary" data-act="publish-agreement">Publish version</button></div>`;
+      ${''}`;
   }
 
   // ── admin ──
@@ -1015,7 +1017,7 @@
   app.addEventListener('click', async e => {
     const el = e.target.closest('[data-act]'); if (!el) return; const act = el.dataset.act, i = Number(el.dataset.i), d = S.draft;
     if (act === 'signout') { e.preventDefault(); api.signOut(); }
-    if (act === 'tab') { e.preventDefault(); S.tab = el.dataset.tab; render(); }
+    if (act === 'tab') { e.preventDefault(); S.tab = el.dataset.tab; S.agrNew = false; render(); }
     if (act === 'range') { S.range = el.dataset.range; render(); }
     if (act === 'pay-edit') { S.editPay = el.dataset.who; render(); return; }
     if (act === 'pay-cancel') { S.editPay = null; render(); return; }
@@ -1096,10 +1098,12 @@
       e.preventDefault();
       if (!(await confirmBox('Withdraw this agreement?', 'This removes the agreement for ' + el.dataset.name + ' so you can publish a corrected version. It can only be withdrawn while the partner has not signed. A copy is kept on record.', 'Withdraw'))) return;
       try { const r = await api.rpc('admin_withdraw_agreement', { p_terms: el.dataset.terms });
-        S.msg = r && r.ok ? { kind: 'ok', text: 'Agreement withdrawn. You can publish a corrected version below.' } : { kind: 'err', text: ({ partner_signed: 'The partner has already signed it, so it cannot be withdrawn.', admin_only: 'Admin only.', not_found: 'That agreement no longer exists.' })[r && r.error] || 'Could not withdraw.' };
+        S.msg = r && r.ok ? { kind: 'ok', text: 'Agreement withdrawn. Use New agreement to publish a corrected version.' } : { kind: 'err', text: ({ partner_signed: 'The partner has already signed it, so it cannot be withdrawn.', admin_only: 'Admin only.', not_found: 'That agreement no longer exists.' })[r && r.error] || 'Could not withdraw.' };
         S.agrView = null;
       } catch (err) { S.msg = { kind: 'err', text: err.message || String(err) }; } render(); return;
     }
+    if (act === 'agr-new') { e.preventDefault(); S.agrNew = true; S.agrView = null; S.msg = null; render(); window.scrollTo(0, 0); return; }
+    if (act === 'agr-new-close') { e.preventDefault(); S.agrNew = false; S.agrDraft = null; S.msg = null; render(); return; }
     if (act === 'agr-view') { S.agrView = S.agrView === el.dataset.partner ? null : el.dataset.partner; render(); return; }
     if (act === 'copy') { e.preventDefault(); try { await navigator.clipboard.writeText(el.dataset.text); el.textContent = 'Copied'; } catch (_) {} }
     if (act === 'accept') {
@@ -1117,7 +1121,9 @@
     }
     if (act === 'publish-agreement') {
       const v = id => (document.getElementById(id) || {}).value || '';
+      S.agrDraft = { partner: v('pv-for'), ver: v('pv-ver'), title: v('pv-title'), body: v('pv-body'), date: v('pv-date') };
       try { const r = await api.rpc('admin_publish_agreement', { p_partner: v('pv-for') || null, p_version: v('pv-ver'), p_title: v('pv-title'), p_body_md: v('pv-body'), p_effective_from: v('pv-date') || null });
+        if (r && r.ok) { S.agrNew = false; S.agrDraft = null; }
         S.msg = r && r.ok ? { kind: 'ok', text: 'Version published. Partners must confirm it again.' } : { kind: 'err', text: ({ version_and_text_required: 'Enter a version label and the agreement text.', version_exists: 'That version label is already used.', admin_only: 'Admin only.' })[r && r.error] || 'Could not publish.' };
       } catch (err) { S.msg = { kind: 'err', text: err.message || String(err) }; } render();
     }
