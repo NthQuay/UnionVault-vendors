@@ -729,17 +729,21 @@
     const a = await api.rpc('admin_agreement_copy', { p_partner: S.agrView });
     if (!a || a.error) return `<div class="note">${a && a.error === 'no_agreement' ? 'No agreement has been published for this partner yet.' : 'Could not load that agreement.'}</div>`;
     S._admAgr = a; const t = a.terms;
-    const sig = (who, name, at) => at ? `<div><b>${esc(who)}</b> signed as <b style="font-style:italic">${esc(name || '—')}</b> on ${esc(fmtFull(at))}</div>` : `<div class="sub"><b>${esc(who)}</b> has not signed yet</div>`;
+    const sig = (who, name, at) => `<div class="sg-row"><span class="sg-ic${at ? ' y' : ''}">${at ? '✓' : ''}</span><b>${esc(who)}</b><span class="sg-s">${at ? 'Signed ' + esc(fmtFull(at)) + (name ? ' as <i>' + esc(name) + '</i>' : '') : 'Not signed yet'}</span></div>`;
+    const tone = a.status === 'not_accepted' ? ' warn' : a.status === 'ended' ? '' : ' ok';
     return `<div class="eyebrow">Agreement with ${esc(a.partner_name)}</div>
-      <div class="card"><div class="sub">${esc(t.title)} · version ${esc(t.version)} · status: ${esc(STATUS_LABEL[a.status] || a.status)}${a.started_at ? ' · active since ' + esc(fmtFull(a.started_at)) : ''}${a.end_date ? ' · ends ' + esc(fmtFull(a.end_date)) : ''}</div>
-        <div style="margin-top:8px">${(a.notifications || []).length ? `<div class="sub" style="margin-bottom:6px"><b>Notified</b> (only you can see this)${a.notifications.map(n => `<div>${esc(fmtFull(n.sent_at))} · to ${esc(n.sent_to)}${n.first_name ? ' (' + esc(n.first_name) + ')' : ''}${n.sent_by ? ' · by ' + esc(n.sent_by) : ''}</div>`).join('')}</div>` : ''}${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${a.partner_details ? `<div class="sub" style="margin:2px 0 6px">${esc(a.partner_details.legal_name)} · ABN ${esc(window.UVMarkdown.spaceAbn(a.partner_details.abn))} · ${esc(a.partner_details.address)} · notices to ${esc(a.partner_details.notice_email)}</div>` : ''}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}</div>
+      <div class="card agr-sum"><div class="agr-t">${esc(t.title)}</div>
+        <div class="agr-kv"><span class="k">Version</span><span>${esc(t.version)}</span><span class="k">Status</span><span><span class="stag${tone}">${esc(STATUS_LABEL[a.status] || a.status)}</span></span>${a.started_at ? '<span class="k">Active since</span><span>' + esc(fmtFull(a.started_at)) + '</span>' : ''}${a.end_date ? '<span class="k">Ends</span><span>' + esc(fmtFull(a.end_date)) + '</span>' : ''}</div>
+        <div style="margin-top:6px">${(a.notifications || []).length ? `<div class="sub" style="margin-bottom:6px"><b>Notified</b> (only you can see this)${a.notifications.map(n => `<div>${esc(fmtFull(n.sent_at))} · to ${esc(n.sent_to)}${n.first_name ? ' (' + esc(n.first_name) + ')' : ''}${n.sent_by ? ' · by ' + esc(n.sent_by) : ''}</div>`).join('')}</div>` : ''}${sig(a.partner_name, a.partner_signed_name, a.partner_confirmed_at)}${sig('Union Vault', a.union_vault_signed_name, a.union_vault_confirmed_at)}${a.partner_details ? `<div class="sub" style="margin:2px 0 6px">${esc(a.partner_details.legal_name)} · ABN ${esc(window.UVMarkdown.spaceAbn(a.partner_details.abn))} · ${esc(a.partner_details.address)} · notices to ${esc(a.partner_details.notice_email)}</div>` : ''}</div>
+        <button class="agr-jump" data-act="agr-jump">Go to actions ↓</button></div>
+      <div class="terms md">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, a.partner_details))}</div>
+      <div class="card" id="agr-actions"><div class="eyebrow" style="margin-top:0">Actions</div>
         <div class="agr-grid">${a.partner_confirmed_at ? '<button class="btn full" data-act="agr-dl-admin">Download a copy</button>' : `<button class="btn primary full" data-act="agr-notify" data-partner="${esc(a.partner_id)}">${a.notified_at ? 'Notify again' : 'Notify affiliate'}</button><button class="btn" data-act="agr-dl-admin">Download a copy</button><button class="btn" data-act="agr-withdraw" data-terms="${esc(a.terms.id)}" data-name="${esc(a.partner_name)}">Withdraw</button>`}</div>
         ${a.union_vault_confirmed_at ? '' : `<div class="agr-uv"><div class="sub" style="margin-bottom:8px"><b>Union Vault signature</b></div><label class="chk"><input type="checkbox" id="uvchk-${esc(a.partner_id)}"><span>Union Vault confirms it has signed</span></label><div class="agr-uv-row"><input id="uvname-${esc(a.partner_id)}" type="text" placeholder="Full name" maxlength="120"><button class="btn primary" data-act="uv-confirm" data-partner="${esc(a.partner_id)}" data-terms="${esc(a.terms.id)}">Confirm</button></div></div>`}
-      </div>
-      <div class="terms md">${window.UVMarkdown.render(window.UVMarkdown.fill(t.body_md, a.partner_details))}</div>`;
+      </div>`;
   }
   // Admin: publish versions and confirm for Union Vault
-  const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not accepted', ended: 'Ended' };
+  const STATUS_LABEL = { active: 'Active', partner_confirmed: 'Partner confirmed', union_vault_confirmed: 'Union Vault confirmed', not_accepted: 'Not yet accepted', ended: 'Ended' };
   // Pre-typed values for the New agreement form: version label = partner initials + "xUV" + year-month (a number is added if it is taken).
   let AGR_USED = [];
   const agrSuggest = name => {
@@ -894,7 +898,7 @@
     const money2 = (l, v) => (['first', 'renewal', 'reversal'].includes(l.kind) ? money(v) : '<span class="sub">—</span>');
     const sumC = (lines || []).reduce((a, l) => a + Number(l.commission_cents || 0), 0);
     return `<div class="head"><div><h1>Referral ledger</h1><div class="sub">Who each partner referred, their plan, and every payment and cancellation. Partners only ever see the anonymous ID.</div></div></div>
-      <div class="seg" style="margin-top:0">${ov.map(p => `<button class="${S.ledgerPartner === p.partner_id ? 'on' : ''}" data-act="ledger-partner" data-id="${esc(p.partner_id)}">${esc(p.name)}</button>`).join('')}</div>
+      <div class="eyebrow" style="margin-top:0">Partner</div><select id="lg-partner" class="lgsel">${ov.map(p => `<option value="${esc(p.partner_id)}"${S.ledgerPartner === p.partner_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
       <div class="eyebrow">Referred clients</div>
       <div class="tablewrap"><table><tr><th>Client</th><th>Anonymous ID</th><th>Signed up</th><th>Plan</th><th>Status</th></tr>${(clients || []).map(c => `<tr><td>${c.email ? esc(c.email) : '<span class="sub">account deleted</span>'}</td><td class="mono">${esc(c.anon_id)}</td><td>${fmtDay(c.signed_up_at)}</td><td>${planText(c.plan_months, c.plan_amount_cents)}</td><td>${esc(c.cancel_state === 'ended' ? 'Cancelled' : c.cancel_state === 'requested' ? 'Cancelling' : (status[c.subscription_status] || c.subscription_status))}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No referred clients yet.</td></tr>'}</table></div>
       <div class="eyebrow">Ledger</div>
@@ -1148,7 +1152,7 @@
     if (act === 'user-back') { e.preventDefault(); S.userDetail = null; render(); }
     if (act === 'user-search') { S.userQuery = (document.getElementById('uq') || {}).value || ''; render(); }
     if (act === 'user-clear') { S.userQuery = ''; S.userStatusFilter = ''; S.userPlanFilter = ''; S.userCouponFilter = ''; render(); }
-    if (act === 'ledger-partner') { S.ledgerPartner = el.dataset.id; render(); }
+    if (act === 'agr-jump') { e.preventDefault(); const x = document.getElementById('agr-actions'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
     if (act === 'give-notice') {
@@ -1280,6 +1284,7 @@
   const readDet = () => { const v = id => ((document.getElementById(id) || {}).value || '').trim(); return document.getElementById('ag-ln') ? { legal_name: v('ag-ln'), abn: v('ag-abn'), address: v('ag-addr'), notice_email: v('ag-em') } : null; };
   const detProblem = d => !d ? '' : d.legal_name.length < 2 ? 'Enter your legal name.' : !window.UVMarkdown.abnValid(d.abn) ? 'Enter a valid 11-digit ABN.' : d.address.length < 6 ? 'Enter your address.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.notice_email) ? 'Enter a valid email address.' : '';
   const detailsOk = () => !document.getElementById('ag-ln') || !detProblem(readDet());
+  app.addEventListener('change', e => { if (e.target && e.target.id === 'lg-partner') { S.ledgerPartner = e.target.value; render(); return; } });
   app.addEventListener('change', e => { if (e.target && e.target.id === 'pv-for') { const vi = document.getElementById('pv-ver'); if (vi && !vi.dataset.touched) { const nm = e.target.value ? e.target.options[e.target.selectedIndex].text : ''; vi.value = agrSuggest(nm).v; const w = document.getElementById('pv-verwhy'); if (w) w.textContent = agrWhy(nm); } } });
   app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-ver') { e.target.dataset.touched = '1'; const w = document.getElementById('pv-verwhy'), r = document.getElementById('pv-vreset'); if (w) w.textContent = 'Your own label.'; if (r) r.style.display = ''; } if (e.target && e.target.id === 'pv-title') e.target.dataset.touched = '1'; });
   app.addEventListener('change', async e => {
