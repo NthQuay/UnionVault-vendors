@@ -852,25 +852,21 @@
     if (statusF) list = list.filter(r => r.phase === statusF);
     if (planF) list = list.filter(r => String(r.plan_months || '') === planF);
     if (couponF) list = list.filter(r => (r.coupons || []).includes(couponF));
-    const n = p => rows.filter(r => r.phase === p).length;
-    const stat = (v, l) => `<div class="card" style="padding:12px 16px;min-width:110px;flex:1"><div style="font-size:24px;font-family:'Cormorant Garamond',serif">${v}</div><div class="sub">${l}</div></div>`;
-    // Option lists are built from the accounts actually present, so a filter never
-    // offers a status/plan/coupon with nothing behind it.
-    const statusOpts = Object.keys(PHASE).filter(p => rows.some(r => r.phase === p));
+    // Status tabs: one per status that has accounts (so no empty tabs), in a fixed order, after "All".
+    const phaseOpts = Object.keys(PHASE).filter(p => rows.some(r => r.phase === p));
     const planOpts = [...new Set(rows.map(r => r.plan_months).filter(Boolean))].sort((a, b) => a - b);
-    const couponOpts = [...new Set(rows.flatMap(r => r.coupons || []))].sort();
-    const anyFilter = q || statusF || planF || couponF;
-    return `<div class="head"><div><h1>Users</h1><div class="sub">Every couple account and where it is right now. Click an email for their full running log. You get an email each time someone new signs up.</div></div></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${stat(rows.length, 'Accounts')}${stat(n('trial') + n('granted'), 'Free trial')}${stat(n('paying'), 'Paying')}${stat(n('cancelling'), 'Cancelling')}${stat(n('cancelled') + n('free'), 'Cancelled / free')}</div>
-      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
-        <input id="uq" placeholder="Search by email" value="${esc(S.userQuery || '')}" style="flex:1;min-width:180px;max-width:320px">
-        <button class="btn" data-act="user-search">Search</button>
-        <select data-exp="userStatusFilter" aria-label="Filter by status" style="width:auto"><option value="">All statuses</option>${statusOpts.map(p => `<option value="${p}"${statusF === p ? ' selected' : ''}>${esc(PHASE[p][0])}</option>`).join('')}</select>
-        <select data-exp="userPlanFilter" aria-label="Filter by plan" style="width:auto"><option value="">All plans</option>${planOpts.map(m => `<option value="${m}"${planF === String(m) ? ' selected' : ''}>${esc(planLabel(m))}</option>`).join('')}</select>
-        <select data-exp="userCouponFilter" aria-label="Filter by coupon" style="width:auto"><option value="">All coupons</option>${couponOpts.map(c => `<option value="${esc(c)}"${couponF === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
-        ${anyFilter ? '<button class="btn" data-act="user-clear">Clear</button>' : ''}
-      </div>
-      <div class="tablewrap"><table><tr><th>Email</th><th>Signed up</th><th>Status</th><th>Plan</th><th>Subscribed</th><th>Coupon</th></tr>${list.map(r => `<tr><td><a href="#" data-act="user-open" data-id="${esc(r.user_id)}">${esc(r.email || '(no email)')}</a></td><td>${fmtYmd(r.signed_up_at)}</td><td>${phaseChip(r.phase)}</td><td>${planName(r.plan_months)}</td><td>${r.subscribed_at ? fmtYmd(r.subscribed_at) : '<span class="sub">—</span>'}</td><td>${(r.coupons || []).length ? r.coupons.map(c => `<span class="chip">${esc(c)}</span>`).join('') : '<span class="sub">—</span>'}</td></tr>`).join('') || `<tr><td colspan="6" class="sub">No accounts match${anyFilter ? ' these filters' : ''}.</td></tr>`}</table></div>`;
+    const couponOpts = [...new Set(rows.flatMap(r => r.coupons || [])).values()].sort();
+    const nf = (planF ? 1 : 0) + (couponF ? 1 : 0), anyFilter = q || statusF || planF || couponF;
+    const ico = p => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+    const tab = (v, l, c) => `<button class="utab${statusF === v ? ' on' : ''}" data-act="user-status" data-v="${v}">${esc(l)} <i>${c}</i></button>`;
+    const sel = (key, label, cur, opts, text) => `<label>${label}<select data-exp="${key}"><option value="">${text}</option>${opts.map(([v, t]) => `<option value="${esc(String(v))}"${cur === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    return `<div class="head"><div><h1>Users</h1><div class="sub">Every couple account and where it is right now. Tap an email for their full running log. You get an email each time someone new signs up.</div></div></div>
+      <div class="utabs" role="tablist">${tab('', 'All', rows.length)}${phaseOpts.map(p => tab(p, PHASE[p][0], rows.filter(r => r.phase === p).length)).join('')}</div>
+      <div class="usearch"><div class="sin"><span class="sico">${ico('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>')}</span><input id="uq" placeholder="Search by email" value="${esc(S.userQuery || '')}" aria-label="Search by email"></div>
+        <button class="fbtn${S.userFilterOpen || nf ? ' on' : ''}" data-act="user-filters" aria-label="Plan and coupon filters">${ico('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>')}${nf ? `<i class="bdg">${nf}</i>` : ''}</button></div>
+      ${S.userFilterOpen || nf ? `<div class="fpanel">${sel('userPlanFilter', 'Plan', planF, planOpts.map(m => [m, planLabel(m)]), 'All plans')}${sel('userCouponFilter', 'Coupon', couponF, couponOpts.map(c => [c, c]), 'All coupons')}</div>` : ''}
+      ${anyFilter ? `<div class="sub" style="margin:2px 0 8px">${list.length} of ${rows.length} accounts · <a href="#" data-act="user-clear">Clear filters</a></div>` : ''}
+      <div class="ulist">${list.map(r => `<div class="urow"><div class="u1"><a href="#" data-act="user-open" data-id="${esc(r.user_id)}">${esc(r.email || '(no email)')}</a>${phaseChip(r.phase)}</div><div class="u2">${esc(r.plan_months ? planLabel(r.plan_months) : 'No plan')} · signed up ${fmtYmd(r.signed_up_at)}${r.subscribed_at ? ' · subscribed ' + fmtYmd(r.subscribed_at) : ''}${(r.coupons || []).length ? r.coupons.map(c => ` <span class="chip">${esc(c)}</span>`).join('') : ''}</div></div>`).join('') || `<div class="note">No accounts match${anyFilter ? ' these filters' : ''}.</div>`}</div>`;
   }
   async function adminUserDetail(id) {
     const d = await api.rpc('admin_account_detail', { p_user: id });
@@ -1158,7 +1154,9 @@
     if (act === 'user-open') { e.preventDefault(); S.userDetail = el.dataset.id; render(); window.scrollTo(0, 0); }
     if (act === 'user-back') { e.preventDefault(); S.userDetail = null; render(); }
     if (act === 'user-search') { S.userQuery = (document.getElementById('uq') || {}).value || ''; render(); }
-    if (act === 'user-clear') { S.userQuery = ''; S.userStatusFilter = ''; S.userPlanFilter = ''; S.userCouponFilter = ''; render(); }
+    if (act === 'user-status') { S.userStatusFilter = el.dataset.v || ''; render(); }
+    if (act === 'user-filters') { S.userFilterOpen = !S.userFilterOpen; render(); }
+    if (act === 'user-clear') { e.preventDefault(); S.userFilterOpen = false; S.userQuery = ''; S.userStatusFilter = ''; S.userPlanFilter = ''; S.userCouponFilter = ''; render(); }
     if (act === 'agr-jump') { e.preventDefault(); const x = document.getElementById(el.dataset.target || 'agr-actions'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (act === 'ledger-period') { S.ledgerPeriod = el.dataset.p; render(); }
     if (act === 'cl-q') { S.clQ = el.dataset.q; const box = document.getElementById('cl'); if (box) box.innerHTML = clickListInner(); }
@@ -1291,6 +1289,7 @@
   const readDet = () => { const v = id => ((document.getElementById(id) || {}).value || '').trim(); return document.getElementById('ag-ln') ? { legal_name: v('ag-ln'), abn: v('ag-abn'), address: v('ag-addr'), notice_email: v('ag-em') } : null; };
   const detProblem = d => !d ? '' : d.legal_name.length < 2 ? 'Enter your legal name.' : !window.UVMarkdown.abnValid(d.abn) ? 'Enter a valid 11-digit ABN.' : d.address.length < 6 ? 'Enter your address.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.notice_email) ? 'Enter a valid email address.' : '';
   const detailsOk = () => !document.getElementById('ag-ln') || !detProblem(readDet());
+  app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'uq') { S.userQuery = e.target.value || ''; render(); } });
   app.addEventListener('change', e => { if (e.target && e.target.id === 'lg-partner') { S.ledgerPartner = e.target.value; render(); return; } });
   app.addEventListener('change', e => { if (e.target && e.target.id === 'pv-for') { const vi = document.getElementById('pv-ver'); if (vi && !vi.dataset.touched) { const nm = e.target.value ? e.target.options[e.target.selectedIndex].text : ''; vi.value = agrSuggest(nm).v; const w = document.getElementById('pv-verwhy'); if (w) w.textContent = agrWhy(nm); } } });
   app.addEventListener('input', e => { if (e.target && e.target.id === 'pv-ver') { e.target.dataset.touched = '1'; const w = document.getElementById('pv-verwhy'), r = document.getElementById('pv-vreset'); if (w) w.textContent = 'Your own label.'; if (r) r.style.display = ''; } if (e.target && e.target.id === 'pv-title') e.target.dataset.touched = '1'; });
