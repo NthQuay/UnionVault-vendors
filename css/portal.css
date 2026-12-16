@@ -282,3 +282,10 @@ button.chip{cursor:pointer;color:var(--ink);font:inherit;font-size:12px}button.c
 .fpanel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;padding:10px;border:1px dashed var(--border);border-radius:12px}.fpanel label{font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:3px}.fpanel select{font-size:13px;padding:8px;width:100%}
 .urow{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);margin-bottom:6px}.u1{display:flex;justify-content:space-between;align-items:center;gap:8px}.u1 a{font-weight:600;font-size:14px;word-break:break-all}.u2{font-size:12px;color:var(--muted);margin-top:3px}
 .urow>a{display:block;font-weight:600;font-size:14px;word-break:break-all}.urow .u2{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:3px}.urow .um{flex:1;min-width:0}.urow .phase{flex:none;white-space:nowrap}
+
+/* Admin dashboard */
+.dh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 10px}.dh h1{margin:0}.chipsel{border:1px solid var(--border);background:var(--surface);border-radius:99px;padding:5px 12px;font-size:12.5px;white-space:nowrap;color:var(--muted)}
+.kstrip{display:flex;padding:10px 4px;margin:0 0 6px}.kstrip div{flex:1;text-align:center;min-width:0}.kstrip b{display:block;font:500 22px 'Cormorant Garamond',serif}.kstrip span{font-size:11px;color:var(--muted)}
+.vr{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:6px}.vr1{display:flex;justify-content:space-between;gap:8px}.vr .mon{font-weight:600;color:var(--green);white-space:nowrap}.vr2{display:flex;flex-wrap:wrap;gap:3px 12px;font-size:12px;color:var(--muted);margin-top:3px}
+.ar{display:grid;grid-template-columns:1fr 1.2fr;gap:2px 8px;padding:8px 0;border-top:1px solid var(--border);font-size:13px}.ar:first-child{border-top:0}
+.utab .bdg{font-size:10px}

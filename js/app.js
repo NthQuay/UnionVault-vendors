@@ -793,15 +793,17 @@
   async function adminOverview() {
     const [ov, ch, rc] = await Promise.all([api.rpc('admin_partner_overview', { p_days: C.clickDays }), api.select('vendor_profile_changes', { eq: { status: 'pending' } }), api.rpc('admin_recent_clicks', { p_limit: 40 })]);
     const sum = k => (ov || []).reduce((a, r) => a + Number(r[k] || 0), 0);
-    return `<div class="head"><div><h1>All vendors</h1><div class="sub">Last ${C.clickDays} days</div></div></div>
-      <div class="grid">${stat('👆', 'Clicks to vendors', sum('clicks'), '')}${stat('🧑‍🤝‍🧑', 'Referred sign-ups', sum('signups'), '', 'var(--c-web)')}${stat('💳', 'Paying referred', sum('paying'), '', 'var(--c-call)')}${stat('💰', 'Referral commission', money(sum('commission_cents')), 'all time')}</div>
-      <div class="eyebrow">Vendors</div>
-      <div class="tablewrap"><table><tr><th>Vendor</th><th>Clicks</th><th>Contact form</th><th>Calls / emails</th><th>Sign-ups</th><th>Paying</th><th>Commission (all time)</th></tr>${(ov || []).map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.clicks}</td><td>${r.contact_form}</td><td>${r.calls_emails}</td><td>${r.signups}</td><td>${r.paying}</td><td>${money(r.commission_cents)}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No vendors yet.</td></tr>'}</table></div>
-      <div class="eyebrow">Profile changes to review (${(ch || []).length})</div>
-      ${newest(ch, 'submitted_at').map(c => `<div class="card"><b>${esc(c.vendor_id)}</b> <span class="sub">· ${fmtWhen(c.submitted_at)}</span><div style="font-size:12.5px;margin:8px 0">${Object.entries(c.proposed || {}).map(([k, v]) => `<div><span class="sub">${esc(k)}:</span> ${fmtChange(k, v)}</div>`).join('')}</div>
-        <button class="btn primary" data-act="review" data-id="${esc(c.id)}" data-ok="1">Approve</button> <button class="btn" data-act="review" data-id="${esc(c.id)}" data-ok="0">Reject</button></div>`).join('') || '<div class="sub">Nothing waiting.</div>'}
-      <div class="eyebrow">Recent clicks (who)</div>
-      <div class="tablewrap"><table><tr><th>When</th><th>Vendor</th><th>Button</th><th>Signed-in user</th></tr>${newest(rc, 'clicked_at').filter(r => !r.is_bot).map(r => `<tr><td>${fmtWhen(r.clicked_at)}</td><td>${esc(r.vendor_id)}</td><td>${esc(LINKS[r.link] || r.link)}</td><td>${esc(r.user_email || 'guest')}</td></tr>`).join('')}</table></div>`;
+    const nCh = (ch || []).length, tab = S.dashTab || 'vendors';
+    const dt = (k, l, c) => `<button class="utab${tab === k ? ' on' : ''}" data-act="dash-tab" data-v="${k}">${l}${c ? ` <i class="bdg">${c}</i>` : ''}</button>`;
+    const vend = (ov || []).map(r => `<div class="vr"><div class="vr1"><b>${esc(r.name)}</b><span class="mon">${money(r.commission_cents)}</span></div><div class="vr2"><span>${r.clicks} clicks</span><span>${r.contact_form} contact form</span><span>${r.calls_emails} calls/emails</span><span>${r.signups} sign-ups</span><span>${r.paying} paying</span></div></div>`).join('') || '<div class="note">No vendors yet.</div>';
+    const changes = newest(ch, 'submitted_at').map(c => `<div class="card"><b>${esc(c.vendor_id)}</b> <span class="sub">· ${fmtWhen(c.submitted_at)}</span><div style="font-size:12.5px;margin:8px 0">${Object.entries(c.proposed || {}).map(([k, v]) => `<div><span class="sub">${esc(k)}:</span> ${fmtChange(k, v)}</div>`).join('')}</div>
+        <button class="btn primary" data-act="review" data-id="${esc(c.id)}" data-ok="1">Approve</button> <button class="btn" data-act="review" data-id="${esc(c.id)}" data-ok="0">Reject</button></div>`).join('') || '<div class="note">Nothing waiting to review.</div>';
+    const clicks = newest(rc, 'clicked_at').filter(r => !r.is_bot).map(r => `<div class="ar"><span><b>${esc(LINKS[r.link] || r.link)}</b></span><span class="sub">${esc(r.vendor_id)}</span><span class="sub">${esc(r.user_email || 'guest')}</span><span class="sub">${fmtWhen(r.clicked_at)}</span></div>`).join('') || '<div class="note">No clicks yet.</div>';
+    return `<div class="dh"><h1>Dashboard</h1><span class="chipsel">Last ${C.clickDays} days</span></div>
+      <div class="card kstrip"><div><b>${sum('clicks')}</b><span>Clicks</span></div><div><b>${sum('signups')}</b><span>Sign-ups</span></div><div><b>${sum('paying')}</b><span>Paying</span></div><div><b>${money(sum('commission_cents'))}</b><span>Commission</span></div></div>
+      <div class="sub" style="text-align:center;margin:-2px 0 6px;font-size:11.5px">Clicks, sign-ups and paying: last ${C.clickDays} days · Commission: all time</div>
+      <div class="utabs" role="tablist">${dt('vendors', 'Vendors', 0)}${dt('changes', 'Changes', nCh)}${dt('activity', 'Activity', 0)}</div>
+      ${tab === 'changes' ? changes : tab === 'activity' ? `<div class="card" style="padding:6px 14px">${clicks}</div>` : vend}`;
   }
 
   async function adminPayouts() {
@@ -1154,6 +1156,7 @@
     if (act === 'user-open') { e.preventDefault(); S.userDetail = el.dataset.id; render(); window.scrollTo(0, 0); }
     if (act === 'user-back') { e.preventDefault(); S.userDetail = null; render(); }
     if (act === 'user-search') { S.userQuery = (document.getElementById('uq') || {}).value || ''; render(); }
+    if (act === 'dash-tab') { S.dashTab = el.dataset.v || 'vendors'; render(); }
     if (act === 'user-status') { S.userStatusFilter = el.dataset.v || ''; render(); }
     if (act === 'user-filters') { S.userFilterOpen = !S.userFilterOpen; render(); }
     if (act === 'user-clear') { e.preventDefault(); S.userFilterOpen = false; S.userQuery = ''; S.userStatusFilter = ''; S.userPlanFilter = ''; S.userCouponFilter = ''; render(); }
